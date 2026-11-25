@@ -3311,16 +3311,16 @@ database.
 
 ### Milestone 2 — Group and Event Management
 
-- [ ] Detect bot installation and removal.
-- [ ] Register groups.
-- [ ] Implement administrator verification.
-- [ ] Implement organizer authorization.
-- [ ] Implement traditional event creation.
-- [ ] Implement event lifecycle.
-- [ ] Implement interactive group dashboards.
-- [ ] Implement dashboard updates.
-- [ ] Implement event configuration.
-- [ ] Implement dashboard recovery.
+- [ ] Detect bot installation and removal. (implemented; not yet tried in Telegram)
+- [x] Register groups.
+- [ ] Implement administrator verification. (implemented; not yet tried in Telegram)
+- [x] Implement organizer authorization.
+- [ ] Implement traditional event creation. (implemented; not yet tried in Telegram)
+- [x] Implement event lifecycle.
+- [ ] Implement interactive group dashboards. (implemented; not yet tried in Telegram)
+- [ ] Implement dashboard updates. (implemented; not yet tried in Telegram)
+- [x] Implement event configuration.
+- [ ] Implement dashboard recovery. (implemented; not yet tried in Telegram)
 
 Exit criteria:
 
