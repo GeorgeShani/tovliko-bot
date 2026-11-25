@@ -26,3 +26,18 @@ PLAN.md §38 are added by the milestone that first needs them.
 - `invitations` — private-chat onboarding tokens. Only a SHA-256 hash is stored. Each token is
   bound to one user, expires after 7 days and has a use limit; redemption additionally requires
   the user to be an active participant.
+
+## Milestone 4–5 tables
+
+- `assignments` — giver → recipient per event (participant ids). Database constraints: unique giver
+  and unique recipient per event, `giver <> recipient`, and composite foreign keys
+  `(event_id, participant_id)` so both sides provably belong to the same event. No service returns
+  the whole mapping; reads are always scoped to the requesting participant's own row.
+- `notification_jobs` — transactional outbox. Rows are written in the same transaction as the change
+  they announce (e.g. the draw). `idempotency_key` is unique; workers claim jobs with
+  `FOR UPDATE SKIP LOCKED`, retry with exponential backoff, and recover stale claims after a crash.
+- `private_topics` — one Telegram topic per (event, user) in the user's private chat with the bot.
+  `status`: `ACTIVE`, `UNAVAILABLE` (Telegram offered no topics; the plain chat is used) or `DELETED`
+  (user removed it; recreated on demand).
+- `wishlists` / `wishlist_items` — one wishlist per participant; visible to its owner and, after the
+  draw, to the owner's assigned giver only.

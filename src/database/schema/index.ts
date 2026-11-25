@@ -3,6 +3,8 @@ import {
   bigint,
   boolean,
   check,
+  foreignKey,
+  index,
   integer,
   jsonb,
   pgEnum,
@@ -10,6 +12,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -148,7 +151,11 @@ export const participants = pgTable(
     joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('participants_event_user_unique').on(t.eventId, t.userId)],
+  (t) => [
+    uniqueIndex('participants_event_user_unique').on(t.eventId, t.userId),
+    // Lets assignments reference (event, participant) so both sides provably share an event.
+    unique('participants_event_id_id').on(t.eventId, t.id),
+  ],
 );
 
 /**
@@ -175,3 +182,145 @@ export const invitations = pgTable(
 );
 
 export type ParticipantRow = typeof participants.$inferSelect;
+
+export const GIFT_STATUSES = ['NOT_PURCHASED', 'PURCHASED', 'DELIVERED', 'RECEIVED'] as const;
+export type GiftStatus = (typeof GIFT_STATUSES)[number];
+export const giftStatus = pgEnum('gift_status', GIFT_STATUSES);
+
+/**
+ * Who gives to whom. No application API returns the full mapping: reads are
+ * always scoped to the requesting participant's own row.
+ */
+export const assignments = pgTable(
+  'assignments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    giverId: uuid('giver_id').notNull(),
+    recipientId: uuid('recipient_id').notNull(),
+    giftStatus: giftStatus('gift_status').notNull().default('NOT_PURCHASED'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('assignments_event_giver_unique').on(t.eventId, t.giverId),
+    unique('assignments_event_recipient_unique').on(t.eventId, t.recipientId),
+    check('assignments_no_self', sql`${t.giverId} <> ${t.recipientId}`),
+    foreignKey({
+      name: 'assignments_giver_fk',
+      columns: [t.eventId, t.giverId],
+      foreignColumns: [participants.eventId, participants.id],
+    }),
+    foreignKey({
+      name: 'assignments_recipient_fk',
+      columns: [t.eventId, t.recipientId],
+      foreignColumns: [participants.eventId, participants.id],
+    }),
+  ],
+);
+
+export const NOTIFICATION_TYPES = [
+  'REGISTRATION_CLOSING_SOON',
+  'REGISTRATION_CLOSED',
+  'DRAW_COMPLETED',
+  'ASSIGNMENT_AVAILABLE',
+  'WISHLIST_UPDATED',
+  'ANONYMOUS_MESSAGE_RECEIVED',
+  'GIFT_EXCHANGE_APPROACHING',
+  'GIFT_RECEIPT_CONFIRMATION',
+  'EVENT_COMPLETED',
+] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+export const notificationType = pgEnum('notification_type', NOTIFICATION_TYPES);
+
+export const NOTIFICATION_STATUSES = [
+  'PENDING',
+  'PROCESSING',
+  'SENT',
+  'FAILED',
+  'SKIPPED',
+] as const;
+export type NotificationStatus = (typeof NOTIFICATION_STATUSES)[number];
+export const notificationStatus = pgEnum('notification_status', NOTIFICATION_STATUSES);
+
+/** Transactional outbox: rows are written in the same transaction as the change they announce. */
+export const notificationJobs = pgTable(
+  'notification_jobs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    type: notificationType('type').notNull(),
+    status: notificationStatus('status').notNull().default('PENDING'),
+    scheduledAt: timestamp('scheduled_at', { withTimezone: true }).notNull().defaultNow(),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+    attempts: integer('attempts').notNull().default(0),
+    /** When a worker claimed the job; stale claims are recovered after a crash. */
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+    idempotencyKey: text('idempotency_key').notNull().unique(),
+    lastErrorCode: text('last_error_code'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('notification_jobs_due_idx').on(t.status, t.nextAttemptAt)],
+);
+
+export const TOPIC_STATUSES = ['ACTIVE', 'UNAVAILABLE', 'DELETED'] as const;
+export type TopicStatus = (typeof TOPIC_STATUSES)[number];
+export const topicStatus = pgEnum('topic_status', TOPIC_STATUSES);
+
+/** One private topic per (event, user) inside the user's direct chat with the bot. */
+export const privateTopics = pgTable(
+  'private_topics',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    telegramChatId: bigint('telegram_chat_id', { mode: 'number' }).notNull(),
+    messageThreadId: bigint('message_thread_id', { mode: 'number' }),
+    status: topicStatus('status').notNull().default('ACTIVE'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('private_topics_event_user_unique').on(t.eventId, t.userId)],
+);
+
+export const wishlists = pgTable('wishlists', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  participantId: uuid('participant_id')
+    .notNull()
+    .unique()
+    .references(() => participants.id, { onDelete: 'cascade' }),
+  preferences: text('preferences'),
+  restrictions: text('restrictions'),
+  interests: jsonb('interests')
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'::jsonb`),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const wishlistItems = pgTable('wishlist_items', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  wishlistId: uuid('wishlist_id')
+    .notNull()
+    .references(() => wishlists.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  description: text('description'),
+  productUrl: text('product_url'),
+  estimatedPriceMinor: integer('estimated_price_minor'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type AssignmentRow = typeof assignments.$inferSelect;
+export type NotificationJobRow = typeof notificationJobs.$inferSelect;
+export type WishlistRow = typeof wishlists.$inferSelect;
+export type WishlistItemRow = typeof wishlistItems.$inferSelect;

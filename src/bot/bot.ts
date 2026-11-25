@@ -12,6 +12,13 @@ import { registerGroupHandlers } from '@/bot/handlers/group.js';
 import { registerMembership } from '@/bot/handlers/membership.js';
 import { registerParticipation } from '@/bot/handlers/participation.js';
 import { registerPrivateHandlers } from '@/bot/handlers/private.js';
+import { registerPrivateSpace } from '@/bot/handlers/private-space.js';
+import {
+  WISHLIST_ADD_CONVERSATION,
+  WISHLIST_TEXT_CONVERSATION,
+  wishlistAddWizard,
+  wishlistTextWizard,
+} from '@/bot/conversations/wishlist.js';
 import { createPostgresSessionStorage, createPostgresStorage } from '@/bot/session.js';
 
 export function createBot(opts: {
@@ -76,11 +83,14 @@ export function createBot(opts: {
   });
   bot.use(createConversation(createEventWizard(services), CREATE_EVENT_CONVERSATION));
   bot.use(createConversation(editEventWizard(services), EDIT_EVENT_CONVERSATION));
+  bot.use(createConversation(wishlistAddWizard(services), WISHLIST_ADD_CONVERSATION));
+  bot.use(createConversation(wishlistTextWizard(services), WISHLIST_TEXT_CONVERSATION));
 
   registerMembership(bot, services, logger);
   registerGroupHandlers(bot, services, logger);
   registerParticipation(bot, services, logger);
   registerPrivateHandlers(bot, services, logger);
+  registerPrivateSpace(bot, services, logger);
 
   bot.catch((err) => {
     // Log the error only; update payloads may contain private user content.
@@ -96,6 +106,9 @@ export async function registerCommands(api: Api): Promise<void> {
     [
       { command: 'start', description: 'Open Tovliko' },
       { command: 'help', description: 'Display help' },
+      { command: 'events', description: 'List my events' },
+      { command: 'recipient', description: 'Reveal my secret recipient' },
+      { command: 'wishlist', description: 'Manage my wishlist' },
       { command: 'cancel', description: 'Cancel the current step' },
     ],
     { scope: { type: 'all_private_chats' } },
@@ -107,6 +120,7 @@ export async function registerCommands(api: Api): Promise<void> {
       { command: 'join', description: 'Join the Secret Santa' },
       { command: 'leave', description: 'Leave the Secret Santa' },
       { command: 'participants', description: 'See who is participating' },
+      { command: 'draw', description: 'Give out the names (organizer)' },
       { command: 'setup', description: 'Check Tovliko setup' },
     ],
     { scope: { type: 'all_group_chats' } },

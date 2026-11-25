@@ -1,13 +1,12 @@
-import { GrammyError, type Bot } from 'grammy';
+import type { Bot } from 'grammy';
 import type { UserRow } from '@/database/schema/index.js';
+import { GatewayError } from '@/modules/dashboards/chat-gateway.js';
 import { GROUP_CALLBACK_PATTERN } from '@/modules/dashboards/dashboard-view.js';
-import type { MessageView } from '@/modules/dashboards/chat-gateway.js';
 import type { Actor } from '@/modules/events/events.service.js';
 import {
   JOINED_ALERT,
   participantsAlert,
   renderParticipantList,
-  renderPersonalView,
 } from '@/modules/participants/participant-views.js';
 import { AppError } from '@/shared/errors.js';
 import { escapeHtml } from '@/shared/html.js';
@@ -18,7 +17,11 @@ import { guarded } from '@/bot/handlers/errors.js';
 
 type GroupContext = BotContext & { chat: NonNullable<BotContext['chat']> };
 
-/** Join / leave / participants / private space, from dashboard buttons and commands. */
+/**
+ * Group interactions: join / leave / participants / private space / reveal /
+ * draw entry. Anything confidential is answered privately (callback alert or
+ * the user's own chat), never in the group.
+ */
 export function registerParticipation(bot: Bot<BotContext>, services: Services, logger: Logger) {
   const groups = bot.chatType(['group', 'supergroup']);
 
@@ -35,17 +38,17 @@ export function registerParticipation(bot: Bot<BotContext>, services: Services, 
       .refresh(eventId)
       .catch((err: unknown) => logger.error({ err, eventId }, 'Dashboard refresh failed'));
 
-  /** Confidential delivery: only ever to the user's own private chat. */
-  async function sendPrivately(user: UserRow, view: MessageView): Promise<boolean> {
+  /** Open the user's private space (topic or chat). False if they cannot be reached yet. */
+  async function openPrivateSpace(user: UserRow, eventId: string): Promise<boolean> {
     if (!user.privateChatReady || user.privateChatId == null) return false;
     try {
-      await services.gateway.sendMessage(user.privateChatId, view);
+      await services.privateSpace.open({ eventId, userId: user.id });
       return true;
     } catch (err) {
-      if (err instanceof GrammyError && err.error_code === 403) {
+      if (err instanceof GatewayError && err.kind === 'blocked') {
         await services.users.markPrivateChatBlocked(user.telegramId);
       } else {
-        logger.warn({ err }, 'Could not send private message');
+        logger.warn({ err }, 'Could not open private space');
       }
       return false;
     }
@@ -77,7 +80,7 @@ export function registerParticipation(bot: Bot<BotContext>, services: Services, 
     const result = await services.participants.join({ actor, eventId, chatId });
     if (result.joined) {
       await refreshDashboard(eventId);
-      await sendPrivately(user, renderPersonalView(result.event));
+      await openPrivateSpace(user, eventId);
     }
     return result;
   }
@@ -110,15 +113,33 @@ export function registerParticipation(bot: Bot<BotContext>, services: Services, 
         await eventInChat(eventId!, chatId);
         const people = await services.participants.list(eventId!);
         await ctx.answerCallbackQuery({ text: participantsAlert(people), show_alert: true });
+      } else if (kind === 'dr') {
+        // Organizer-only; the confirmation happens privately (PLAN.md §14).
+        const { actor } = actorOf(ctx);
+        const event = await eventInChat(eventId!, chatId);
+        await services.events.assertOrganizer(event.id, actor);
+        await ctx.answerCallbackQuery({
+          url: `https://t.me/${services.botUsername()}?start=draw_${event.id}`,
+        });
+      } else if (kind === 'rv') {
+        // Reveal: the answer is a private callback alert, never a group message.
+        const { actor, user } = actorOf(ctx);
+        const event = await eventInChat(eventId!, chatId);
+        const mine = await services.assignments.getMyRecipient(event.id, actor.userId);
+        const name = mine.recipientName.slice(0, 80);
+        await ctx.answerCallbackQuery({
+          text: `🤫 Your secret recipient is…\n\n🎁 ${name}\n\nOpen your private space for the wishlist.`,
+          show_alert: true,
+        });
+        await openPrivateSpace(user, event.id);
       } else {
-        // 'pv': open the private space — straight to the DM if connected,
-        // otherwise through a one-user deep link.
+        // 'pv': straight to the user's own chat if connected, otherwise a one-user deep link.
         const { actor, user } = actorOf(ctx);
         const event = await eventInChat(eventId!, chatId);
         if (!(await services.participants.getActive(event.id, actor.userId))) {
           throw new AppError('FORBIDDEN', 'Join the event first.');
         }
-        if (await sendPrivately(user, renderPersonalView(event))) {
+        if (await openPrivateSpace(user, event.id)) {
           await ctx.answerCallbackQuery({ text: 'Sent to your private chat ☃️' });
           return;
         }
@@ -161,6 +182,27 @@ export function registerParticipation(bot: Bot<BotContext>, services: Services, 
       const event = await activeEventOf(ctx.chat.id);
       const people = await services.participants.list(event.id);
       await ctx.reply(renderParticipantList(event.name, people), { parse_mode: 'HTML' });
+    }),
+  );
+
+  groups.command(
+    'draw',
+    guarded(logger, async (ctx: GroupContext) => {
+      const { actor } = actorOf(ctx);
+      const event = await activeEventOf(ctx.chat.id);
+      await services.events.assertOrganizer(event.id, actor);
+      await ctx.reply('🎲 Confirm the draw in our private chat:', {
+        reply_markup: {
+          inline_keyboard: [
+            [
+              {
+                text: 'Give Out the Names',
+                url: `https://t.me/${services.botUsername()}?start=draw_${event.id}`,
+              },
+            ],
+          ],
+        },
+      });
     }),
   );
 }

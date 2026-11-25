@@ -20,8 +20,8 @@ export function manageLink(botUsername: string, eventId: string): string {
 }
 
 /** Group dashboard callback data: `<kind>:<eventId>` (well under Telegram's 64 bytes). */
-export const GROUP_CALLBACK_PATTERN = /^(jn|lv|ps|pv):([0-9a-f-]{36})$/;
-export type GroupAction = 'jn' | 'lv' | 'ps' | 'pv';
+export const GROUP_CALLBACK_PATTERN = /^(jn|lv|ps|pv|rv|dr):([0-9a-f-]{36})$/;
+export type GroupAction = 'jn' | 'lv' | 'ps' | 'pv' | 'rv' | 'dr';
 
 function dashboardButtons(event: EventRow, botUsername: string): ButtonView[][] {
   const cb = (text: string, kind: GroupAction): ButtonView => ({
@@ -40,16 +40,22 @@ function dashboardButtons(event: EventRow, botUsername: string): ButtonView[][] 
       return [
         [cb('🎁 Join', 'jn'), cb('🚪 Leave', 'lv')],
         [cb('👥 Participants', 'ps'), cb('💬 Open Private Space', 'pv')],
+        [cb('🎲 Give Out the Names', 'dr')],
         [settings],
       ];
     case 'REGISTRATION_CLOSED':
       return [
         [cb('🚪 Leave', 'lv')],
         [cb('👥 Participants', 'ps'), cb('💬 Open Private Space', 'pv')],
+        [cb('🎲 Give Out the Names', 'dr')],
         [settings],
       ];
     case 'DRAW_COMPLETED':
-      return [[cb('👥 Participants', 'ps'), cb('💬 Open Private Space', 'pv')], [settings]];
+      return [
+        [cb('🎁 Reveal My Recipient', 'rv')],
+        [cb('👥 Participants', 'ps'), cb('💬 Open Private Space', 'pv')],
+        [settings],
+      ];
     default:
       return []; // COMPLETED, CANCELLED, ARCHIVED
   }

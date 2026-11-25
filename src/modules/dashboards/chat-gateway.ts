@@ -14,13 +14,35 @@ export interface MessageView {
   buttons: ButtonView[][];
 }
 
+export type GatewayErrorKind = 'blocked' | 'rate_limited' | 'thread_missing' | 'other';
+
+/** Transport failure, classified so callers never depend on grammY types. */
+export class GatewayError extends Error {
+  constructor(
+    public readonly kind: GatewayErrorKind,
+    message: string,
+    public readonly retryAfterSeconds?: number,
+  ) {
+    super(message);
+    this.name = 'GatewayError';
+  }
+}
+
+export interface SendOptions {
+  /** Private-chat topic (message_thread_id) to post into. */
+  threadId?: number;
+}
+
 export type EditResult = 'edited' | 'unchanged' | 'missing';
 
 export interface ChatGateway {
   isChatAdmin(chatId: number, telegramUserId: number): Promise<boolean>;
   /** True if the user is currently a member of the chat (admins included). */
   isChatMember(chatId: number, telegramUserId: number): Promise<boolean>;
-  sendMessage(chatId: number, view: MessageView): Promise<number>;
+  /** Throws GatewayError on failure. */
+  sendMessage(chatId: number, view: MessageView, options?: SendOptions): Promise<number>;
+  /** Create a topic in a private chat. Returns null if Telegram does not support it there. */
+  createPrivateTopic(chatId: number, name: string): Promise<number | null>;
   editMessage(chatId: number, messageId: number, view: MessageView): Promise<EditResult>;
   deleteMessage(chatId: number, messageId: number): Promise<void>;
 }

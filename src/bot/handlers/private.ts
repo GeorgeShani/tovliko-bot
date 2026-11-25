@@ -12,7 +12,7 @@ import {
 } from '@/modules/events/event-panel-view.js';
 import type { Actor } from '@/modules/events/events.service.js';
 import { INVITE_TOKEN_PATTERN } from '@/modules/invitations/invitations.service.js';
-import { renderPersonalView } from '@/modules/participants/participant-views.js';
+import { renderDrawConfirm } from '@/modules/topics/private-views.js';
 import { AppError } from '@/shared/errors.js';
 import type { Logger } from '@/shared/logger.js';
 import type { Services } from '@/services.js';
@@ -76,6 +76,14 @@ export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services
         return;
       }
 
+      const draw = /^draw_([0-9a-f-]{36})$/.exec(payload);
+      if (draw) {
+        const event = await services.events.assertOrganizer(draw[1]!, actor);
+        const n = await services.participants.countActiveParticipants(event.id);
+        await sendView(ctx, renderDrawConfirm(event, n));
+        return;
+      }
+
       const manage = /^manage_([0-9a-f-]{36})$/.exec(payload);
       if (manage && UUID.test(manage[1]!)) {
         await services.events.assertOrganizer(manage[1]!, actor);
@@ -92,9 +100,7 @@ export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services
           token: invite[1]!,
           userId: actor.userId,
         });
-        const event = await services.events.getEvent(eventId);
-        if (!event) throw new AppError('NOT_FOUND', 'Event not found.');
-        await sendView(ctx, renderPersonalView(event));
+        await services.privateSpace.open({ eventId, userId: actor.userId });
         return;
       }
 
@@ -128,12 +134,21 @@ export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services
       };
 
       // Pure navigation needs no mutation.
-      if (action === 'back' || action === 'edit' || action === 'cancel' || action === 'people') {
+      if (
+        action === 'back' ||
+        action === 'edit' ||
+        action === 'cancel' ||
+        action === 'people' ||
+        action === 'draw'
+      ) {
         if (event.version !== version) throw new AppError('STALE', 'This panel is out of date.');
         await ctx.answerCallbackQuery();
         if (action === 'edit') await show(renderEditMenu(event));
         else if (action === 'cancel') await show(renderCancelConfirm(event));
-        else if (action === 'people') {
+        else if (action === 'draw') {
+          const n = await services.participants.countActiveParticipants(event.id);
+          await show(renderDrawConfirm(event, n));
+        } else if (action === 'people') {
           await show(renderParticipantsMenu(event, await services.participants.list(event.id)));
         } else await show(await panelView(event.id));
         return;

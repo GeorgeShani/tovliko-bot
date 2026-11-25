@@ -17,6 +17,7 @@ export const PANEL_ACTIONS = [
   'cancelyes',
   'edit',
   'people',
+  'draw',
   'back',
   'ef_name',
   'ef_budget',
@@ -90,6 +91,9 @@ export function renderPanel(event: EventRow, stats?: PanelStats): MessageView {
   }
   if (event.status === 'REGISTRATION_CLOSED') {
     buttons.push([button(event, '▶️ Reopen registration', 'reopen')]);
+  }
+  if (event.status === 'REGISTRATION_OPEN' || event.status === 'REGISTRATION_CLOSED') {
+    buttons.push([button(event, '🎲 Give Out the Names', 'draw')]);
   }
   if (event.status !== 'DRAFT' && isActiveStatus(event.status)) {
     buttons.push([button(event, '👥 Participants', 'people')]);

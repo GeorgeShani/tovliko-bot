@@ -1,38 +1,11 @@
-import type { EventRow } from '@/database/schema/index.js';
-import type { MessageView } from '@/modules/dashboards/chat-gateway.js';
 import type { ParticipantSummary } from '@/modules/participants/participants.service.js';
 import { escapeHtml } from '@/shared/html.js';
-import { formatBudget } from '@/shared/money.js';
-import { formatDate } from '@/shared/time.js';
 
 export const JOINED_ALERT =
   "🎉 You're officially participating! Tap 💬 Open Private Space so I can reach you privately.";
 
 /** Telegram limits callback alerts to 200 characters. */
 const ALERT_LIMIT = 200;
-
-/** Personal event space (PLAN.md §18); grows with later milestones. */
-export function renderPersonalView(event: EventRow): MessageView {
-  const tz = event.timezone;
-  const state =
-    event.status === 'DRAW_COMPLETED'
-      ? 'The names have been distributed. 🎁'
-      : event.status === 'CANCELLED'
-        ? 'This event was cancelled.'
-        : "You're in! The names haven't been drawn yet. 🤫";
-  return {
-    text: [
-      '☃️ <b>Your Secret Santa Space</b>',
-      '',
-      `Event: ${escapeHtml(event.name)}`,
-      `Budget: ${escapeHtml(formatBudget(event.budgetMinMinor, event.budgetMaxMinor, event.currency))}`,
-      `Gift exchange: ${formatDate(event.exchangeDate, tz)}`,
-      '',
-      state,
-    ].join('\n'),
-    buttons: [],
-  };
-}
 
 /** Public participant list for the group (first names only). */
 export function renderParticipantList(

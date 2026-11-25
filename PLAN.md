@@ -3311,16 +3311,16 @@ database.
 
 ### Milestone 2 — Group and Event Management
 
-- [ ] Detect bot installation and removal. (implemented; not yet tried in Telegram)
+- [x] Detect bot installation and removal.
 - [x] Register groups.
-- [ ] Implement administrator verification. (implemented; not yet tried in Telegram)
+- [x] Implement administrator verification.
 - [x] Implement organizer authorization.
-- [ ] Implement traditional event creation. (implemented; not yet tried in Telegram)
+- [x] Implement traditional event creation.
 - [x] Implement event lifecycle.
-- [ ] Implement interactive group dashboards. (implemented; not yet tried in Telegram)
-- [ ] Implement dashboard updates. (implemented; not yet tried in Telegram)
+- [x] Implement interactive group dashboards.
+- [x] Implement dashboard updates.
 - [x] Implement event configuration.
-- [ ] Implement dashboard recovery. (implemented; not yet tried in Telegram)
+- [x] Implement dashboard recovery.
 
 Exit criteria:
 
@@ -3331,12 +3331,12 @@ through Telegram.
 
 - [x] Implement participant registration.
 - [x] Implement participant removal before draw.
-- [ ] Implement membership verification. (implemented; real getChatMember not yet tried in Telegram)
+- [x] Implement membership verification.
 - [x] Implement registration deadlines.
 - [x] Implement participant limits.
-- [ ] Implement confidential confirmations. (implemented; not yet tried in Telegram)
+- [x] Implement confidential confirmations.
 - [x] Implement invitation tokens.
-- [ ] Implement private chat onboarding. (implemented; not yet tried in Telegram)
+- [x] Implement private chat onboarding.
 - [x] Implement participant readiness tracking.
 
 Exit criteria:
@@ -3346,17 +3346,17 @@ their private bot conversations.
 
 ### Milestone 4 — Secret Santa Draw
 
-- [ ] Implement secure assignment generator.
-- [ ] Implement assignment validation.
-- [ ] Implement transactional draw execution.
-- [ ] Implement duplicate draw prevention.
-- [ ] Implement organizer confirmation.
-- [ ] Implement registration locking.
-- [ ] Implement draw completion announcement.
-- [ ] Implement confidential recipient reveal.
-- [ ] Implement persistent private recipient retrieval.
-- [ ] Implement notification outbox.
-- [ ] Write assignment and concurrency tests.
+- [x] Implement secure assignment generator.
+- [x] Implement assignment validation.
+- [x] Implement transactional draw execution.
+- [x] Implement duplicate draw prevention.
+- [ ] Implement organizer confirmation. (implemented; not yet tried in Telegram)
+- [x] Implement registration locking.
+- [ ] Implement draw completion announcement. (implemented; not yet tried in Telegram)
+- [ ] Implement confidential recipient reveal. (implemented; not yet tried in Telegram)
+- [x] Implement persistent private recipient retrieval.
+- [x] Implement notification outbox.
+- [x] Write assignment and concurrency tests.
 
 Exit criteria:
 
@@ -3365,14 +3365,14 @@ without public disclosure.
 
 ### Milestone 5 — Private Topics and Wishlists
 
-- [ ] Implement private event topic creation.
-- [ ] Implement topic persistence.
-- [ ] Implement private topic navigation.
-- [ ] Implement private event dashboards.
-- [ ] Implement topic recovery.
-- [ ] Implement traditional wishlists.
-- [ ] Implement recipient wishlist access.
-- [ ] Implement wishlist update notifications.
+- [ ] Implement private event topic creation. (implemented and tested against a fake; Telegram's createForumTopic in private chats not yet verified)
+- [x] Implement topic persistence.
+- [ ] Implement private topic navigation. (implemented; not yet tried in Telegram)
+- [ ] Implement private event dashboards. (implemented; not yet tried in Telegram)
+- [x] Implement topic recovery.
+- [x] Implement traditional wishlists.
+- [x] Implement recipient wishlist access.
+- [x] Implement wishlist update notifications.
 
 Exit criteria:
 

@@ -1,6 +1,7 @@
 import { endOfDayInZone, parseIsoDate } from '@/shared/time.js';
 import { parseMajorToMinor } from '@/shared/money.js';
 import type { BotConversation, ConvContext } from '@/bot/context.js';
+import { productUrlSchema } from '@/modules/wishlists/wishlists.service.js';
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -43,6 +44,38 @@ export const parsers = {
         ? { ok: true, value: endOfDayInZone(date, timeZone) }
         : { ok: false, error: 'Please use the format YYYY-MM-DD, e.g. 2026-12-25.' };
     };
+  },
+  title(text: string): Parsed<string> {
+    return text.length >= 1 && text.length <= 100
+      ? { ok: true, value: text }
+      : { ok: false, error: 'Please send a title of 1–100 characters.' };
+  },
+  text(max: number) {
+    return (text: string): Parsed<string> =>
+      text.length <= max
+        ? { ok: true, value: text }
+        : { ok: false, error: `Please keep it under ${max} characters.` };
+  },
+  url(text: string): Parsed<string> {
+    const parsed = productUrlSchema.safeParse(text);
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : { ok: false, error: 'Please send a link starting with http:// or https://' };
+  },
+  /** Comma-separated list, e.g. "coffee, sci-fi books, vinyl". */
+  interests(text: string): Parsed<string[]> {
+    const items = [
+      ...new Set(
+        text
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      ),
+    ];
+    if (items.length === 0 || items.length > 10 || items.some((s) => s.length > 40)) {
+      return { ok: false, error: 'Send up to 10 short interests, separated by commas.' };
+    }
+    return { ok: true, value: items };
   },
   positiveInt(text: string): Parsed<number> {
     const n = Number(text);

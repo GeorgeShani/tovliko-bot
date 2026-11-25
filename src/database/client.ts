@@ -10,3 +10,6 @@ export function createDatabase(databaseUrl: string) {
 
 export type Database = ReturnType<typeof createDatabase>['db'];
 export type DatabasePool = pg.Pool;
+export type DbTransaction = Parameters<Parameters<Database['transaction']>[0]>[0];
+/** Either the pool-backed database or an open transaction. */
+export type DbExecutor = Database | DbTransaction;

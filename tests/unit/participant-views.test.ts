@@ -9,8 +9,8 @@ import {
 import {
   participantsAlert,
   renderParticipantList,
-  renderPersonalView,
 } from '@/modules/participants/participant-views.js';
+import { renderPrivateDashboard } from '@/modules/topics/private-views.js';
 
 const base: EventRow = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -67,7 +67,7 @@ describe('group dashboard buttons', () => {
     for (const b of dashboard('REGISTRATION_OPEN').buttons.flat()) {
       if (b.callbackData) {
         expect(b.callbackData.length).toBeLessThanOrEqual(64);
-        expect(b.callbackData).toMatch(/^(jn|lv|ps|pv):[0-9a-f-]{36}$/);
+        expect(b.callbackData).toMatch(/^(jn|lv|ps|pv|rv|dr):[0-9a-f-]{36}$/);
       }
     }
   });
@@ -94,12 +94,23 @@ describe('participant lists', () => {
   });
 });
 
-describe('personal view', () => {
-  it('shows event info and never an assignment', () => {
-    const text = renderPersonalView(base).text;
+describe('private dashboard', () => {
+  it('before the draw shows no recipient', () => {
+    const text = renderPrivateDashboard({ event: base }).text;
     expect(text).toContain('Friends');
     expect(text).toContain('50–100 GEL');
-    expect(text).not.toMatch(/recipient/i);
+    expect(text).not.toMatch(/Recipient:/);
+  });
+
+  it('after the draw shows only the recipient and escapes names', () => {
+    const view = renderPrivateDashboard({
+      event: { ...base, status: 'DRAW_COMPLETED' },
+      recipientName: '<b>Mariam</b>',
+      giftStatus: 'NOT_PURCHASED',
+    });
+    expect(view.text).toContain('Recipient: &lt;b&gt;Mariam&lt;/b&gt;');
+    expect(view.text).toContain('Gift status: Not purchased');
+    expect(view.buttons.flat().map((b) => b.text)).toContain('📝 Recipient Wishlist');
   });
 });
 

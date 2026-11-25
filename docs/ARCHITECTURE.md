@@ -12,8 +12,19 @@ src/
   bot/              grammY bot, PostgreSQL-backed sessions
 ```
 
-Other directories from PLAN.md §6 (`modules/`, `ai/`, `jobs/`, `integrations/`, `locales/`)
-exist as empty placeholders and are populated by later milestones.
+`modules/` holds the transport-independent application services, one folder per feature:
+users, groups, events, dashboards, participants, invitations, assignments (generator, draw, reads),
+notifications (outbox + templates), topics (private space), wishlists. `jobs/` holds the outbox
+worker, `integrations/telegram` the grammY adapter behind the `ChatGateway` port. `ai/`, `locales/`
+remain placeholders for later milestones.
+
+## The draw
+
+`DrawService.draw` runs in one transaction under a row lock on the event: authorize organizer →
+check state and participant count → generate (Fisher–Yates with `crypto.randomInt`, single cycle) →
+validate → insert assignments → insert outbox jobs → mark `DRAW_COMPLETED`. Telegram side effects
+(announcement, dashboard, DMs) happen after the commit, so a failed message can never change or
+regenerate assignments.
 
 ## Conventions
 

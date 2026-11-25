@@ -1,5 +1,10 @@
 import { GrammyError, InlineKeyboard, type Api } from 'grammy';
-import type { ChatGateway, EditResult, MessageView } from '@/modules/dashboards/chat-gateway.js';
+import {
+  GatewayError,
+  type ChatGateway,
+  type EditResult,
+  type MessageView,
+} from '@/modules/dashboards/chat-gateway.js';
 
 export function toKeyboard(view: MessageView): InlineKeyboard {
   const keyboard = new InlineKeyboard();
@@ -11,6 +16,22 @@ export function toKeyboard(view: MessageView): InlineKeyboard {
     }
   });
   return keyboard;
+}
+
+/** Map a grammY failure onto a transport-neutral GatewayError. */
+export function toGatewayError(err: unknown): GatewayError {
+  if (err instanceof GrammyError) {
+    const text = err.description.toLowerCase();
+    if (err.error_code === 403) return new GatewayError('blocked', err.description);
+    if (err.error_code === 429) {
+      return new GatewayError('rate_limited', err.description, err.parameters.retry_after ?? 5);
+    }
+    if (text.includes('message thread not found') || text.includes('topic_deleted')) {
+      return new GatewayError('thread_missing', err.description);
+    }
+    return new GatewayError('other', err.description);
+  }
+  return new GatewayError('other', err instanceof Error ? err.message : String(err));
 }
 
 function description(err: unknown): string {
@@ -34,13 +55,29 @@ export function createTelegramGateway(api: Api): ChatGateway {
       );
     },
 
-    async sendMessage(chatId, view) {
-      const sent = await api.sendMessage(chatId, view.text, {
-        parse_mode: 'HTML',
-        reply_markup: toKeyboard(view),
-        link_preview_options: { is_disabled: true },
-      });
-      return sent.message_id;
+    async sendMessage(chatId, view, options) {
+      try {
+        const sent = await api.sendMessage(chatId, view.text, {
+          parse_mode: 'HTML',
+          reply_markup: toKeyboard(view),
+          link_preview_options: { is_disabled: true },
+          ...(options?.threadId !== undefined ? { message_thread_id: options.threadId } : {}),
+        });
+        return sent.message_id;
+      } catch (err) {
+        throw toGatewayError(err);
+      }
+    },
+
+    async createPrivateTopic(chatId, name) {
+      try {
+        const topic = await api.createForumTopic(chatId, name.slice(0, 128));
+        return topic.message_thread_id;
+      } catch (err) {
+        // 400-class errors mean topics are not available in this chat.
+        if (err instanceof GrammyError && err.error_code === 400) return null;
+        throw toGatewayError(err);
+      }
     },
 
     async editMessage(chatId, messageId, view): Promise<EditResult> {
