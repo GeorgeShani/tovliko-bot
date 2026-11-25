@@ -1,8 +1,23 @@
-import { bigint, jsonb, pgTable, text, timestamp, uuid, boolean } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  boolean,
+  check,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { EVENT_STATUSES } from '@/modules/events/event-lifecycle.js';
 
 /*
- * Milestone 1 schema: only the tables required by the foundation
- * (users, groups, persistent bot sessions). The remaining tables from
+ * Schema grows per milestone: M1 foundation (users, groups, sessions),
+ * M2 events. The remaining tables from
  * PLAN.md §38 are added in the milestone that first needs them.
  * Telegram identifiers are BIGINT; mode 'number' is safe (ids < 2^53).
  */
@@ -38,3 +53,79 @@ export const botSessions = pgTable('bot_sessions', {
   value: jsonb('value').notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const eventStatus = pgEnum('event_status', EVENT_STATUSES);
+
+export const events = pgTable(
+  'events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => groups.id),
+    organizerId: uuid('organizer_id')
+      .notNull()
+      .references(() => users.id),
+    name: text('name').notNull(),
+    description: text('description'),
+    status: eventStatus('status').notNull().default('DRAFT'),
+    currency: text('currency').notNull(),
+    budgetMinMinor: integer('budget_min_minor').notNull(),
+    budgetMaxMinor: integer('budget_max_minor').notNull(),
+    registrationDeadline: timestamp('registration_deadline', { withTimezone: true }).notNull(),
+    exchangeDate: timestamp('exchange_date', { withTimezone: true }).notNull(),
+    timezone: text('timezone').notNull(),
+    minParticipants: integer('min_participants').notNull().default(3),
+    maxParticipants: integer('max_participants'),
+    anonymousMessagingEnabled: boolean('anonymous_messaging_enabled').notNull().default(true),
+    aiEnabled: boolean('ai_enabled').notNull().default(true),
+    aiWebSearchEnabled: boolean('ai_web_search_enabled').notNull().default(false),
+    /** Optimistic-concurrency token; bumped on every change. */
+    version: integer('version').notNull().default(1),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+  },
+  (t) => [
+    check('events_budget_non_negative', sql`${t.budgetMinMinor} >= 0`),
+    check('events_budget_range', sql`${t.budgetMinMinor} <= ${t.budgetMaxMinor}`),
+    check('events_deadline_before_exchange', sql`${t.registrationDeadline} < ${t.exchangeDate}`),
+    check(
+      'events_participant_limits',
+      sql`${t.maxParticipants} is null or ${t.maxParticipants} >= ${t.minParticipants}`,
+    ),
+    // At most one non-final event per group.
+    uniqueIndex('events_one_active_per_group')
+      .on(t.groupId)
+      .where(sql`${t.status} not in ('COMPLETED', 'CANCELLED', 'ARCHIVED')`),
+  ],
+);
+
+export const eventOrganizers = pgTable(
+  'event_organizers',
+  {
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.eventId, t.userId] })],
+);
+
+export const groupDashboards = pgTable('group_dashboards', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  eventId: uuid('event_id')
+    .notNull()
+    .unique()
+    .references(() => events.id, { onDelete: 'cascade' }),
+  telegramChatId: bigint('telegram_chat_id', { mode: 'number' }).notNull(),
+  telegramMessageId: bigint('telegram_message_id', { mode: 'number' }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type EventRow = typeof events.$inferSelect;
+export type GroupRow = typeof groups.$inferSelect;
+export type UserRow = typeof users.$inferSelect;

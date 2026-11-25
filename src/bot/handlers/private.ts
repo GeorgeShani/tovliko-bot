@@ -1,0 +1,145 @@
+import type { Bot } from 'grammy';
+import { toKeyboard } from '@/integrations/telegram/gateway.js';
+import type { MessageView } from '@/modules/dashboards/chat-gateway.js';
+import {
+  PANEL_CALLBACK_PATTERN,
+  renderCancelConfirm,
+  renderEditMenu,
+  renderPanel,
+  type PanelAction,
+} from '@/modules/events/event-panel-view.js';
+import type { Actor } from '@/modules/events/events.service.js';
+import { AppError } from '@/shared/errors.js';
+import type { Logger } from '@/shared/logger.js';
+import type { Services } from '@/services.js';
+import type { BotContext } from '@/bot/context.js';
+import { CREATE_EVENT_CONVERSATION } from '@/bot/conversations/create-event.js';
+import { EDIT_EVENT_CONVERSATION, type EditableField } from '@/bot/conversations/edit-event.js';
+import { guarded } from '@/bot/handlers/errors.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+const EDIT_FIELDS: Record<string, EditableField> = {
+  ef_name: 'name',
+  ef_budget: 'budget',
+  ef_deadline: 'deadline',
+  ef_exchange: 'exchange',
+  ef_max: 'max',
+};
+
+function actorOf(ctx: BotContext): Actor {
+  if (!ctx.dbUser) throw new AppError('FORBIDDEN', 'I could not identify you.');
+  return { userId: ctx.dbUser.id, telegramId: ctx.dbUser.telegramId };
+}
+
+async function sendView(ctx: BotContext, view: MessageView): Promise<void> {
+  await ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: toKeyboard(view) });
+}
+
+export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services, logger: Logger) {
+  const priv = bot.chatType('private');
+
+  priv.command(
+    'start',
+    guarded(logger, async (ctx) => {
+      const payload = typeof ctx.match === 'string' ? ctx.match.trim() : '';
+      const actor = actorOf(ctx);
+
+      const create = /^create_(-?\d{1,20})$/.exec(payload);
+      if (create) {
+        const groupChatId = Number(create[1]);
+        const group = await services.groups.getByChatId(groupChatId);
+        if (!group?.isActive) throw new AppError('NOT_FOUND', 'I am not active in that group.');
+        // Never trust the payload: re-verify admin rights and state.
+        if (!(await services.gateway.isChatAdmin(groupChatId, actor.telegramId))) {
+          throw new AppError('FORBIDDEN', 'Only administrators of that group can create events.');
+        }
+        if (await services.events.getActiveEventForGroup(group.id)) {
+          throw new AppError('CONFLICT', 'That group already has an active event.');
+        }
+        await ctx.conversation.enter(CREATE_EVENT_CONVERSATION, groupChatId, actor);
+        return;
+      }
+
+      const manage = /^manage_([0-9a-f-]{36})$/.exec(payload);
+      if (manage && UUID.test(manage[1]!)) {
+        const event = await services.events.assertOrganizer(manage[1]!, actor);
+        await sendView(ctx, renderPanel(event));
+        return;
+      }
+
+      await ctx.reply(
+        "☃️ Hi! I'm Tovliko. Add me to a group and send /create there to start a Secret Santa.",
+      );
+    }),
+  );
+
+  priv.command('help', (ctx) =>
+    ctx.reply('☃️ Add me to a group, then an admin can send /create. I will guide the setup here.'),
+  );
+
+  // Organizer management panel. Authorization and event version are re-checked
+  // on every click, so stale or forwarded buttons cannot act.
+  priv.callbackQuery(
+    PANEL_CALLBACK_PATTERN,
+    guarded(logger, async (ctx) => {
+      const [, eventId, versionText, actionText] = ctx.match as unknown as string[];
+      const action = actionText as PanelAction;
+      const version = Number(versionText);
+      const actor = actorOf(ctx);
+      let event = await services.events.assertOrganizer(eventId!, actor);
+
+      const show = async (view: MessageView) => {
+        await ctx
+          .editMessageText(view.text, { parse_mode: 'HTML', reply_markup: toKeyboard(view) })
+          .catch((err: unknown) => {
+            if (!String(err).includes('message is not modified')) throw err;
+          });
+      };
+
+      // Pure navigation needs no mutation.
+      if (action === 'back' || action === 'edit' || action === 'cancel') {
+        if (event.version !== version) throw new AppError('STALE', 'This panel is out of date.');
+        await ctx.answerCallbackQuery();
+        await show(
+          action === 'edit'
+            ? renderEditMenu(event)
+            : action === 'cancel'
+              ? renderCancelConfirm(event)
+              : renderPanel(event),
+        );
+        return;
+      }
+
+      const field = EDIT_FIELDS[action];
+      if (field) {
+        if (event.version !== version) throw new AppError('STALE', 'This panel is out of date.');
+        await ctx.answerCallbackQuery();
+        await ctx.conversation.enter(EDIT_EVENT_CONVERSATION, eventId, field, version, actor);
+        return;
+      }
+
+      const target =
+        action === 'open' || action === 'reopen'
+          ? 'REGISTRATION_OPEN'
+          : action === 'close'
+            ? 'REGISTRATION_CLOSED'
+            : action === 'cancelyes'
+              ? 'CANCELLED'
+              : undefined;
+      if (!target) throw new AppError('VALIDATION', 'Unknown action.');
+
+      event = await services.events.transition({
+        actor,
+        eventId: eventId!,
+        to: target,
+        expectedVersion: version,
+      });
+      await ctx.answerCallbackQuery({ text: 'Done ✅' });
+      await show(renderPanel(event));
+      await services.dashboards
+        .refresh(event.id)
+        .catch((err: unknown) => logger.error({ err, eventId }, 'Dashboard refresh failed'));
+    }),
+  );
+}

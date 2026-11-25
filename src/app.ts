@@ -1,8 +1,8 @@
-import { loadEnv } from './config/env.js';
-import { createBot } from './bot/bot.js';
-import { createDatabase } from './database/client.js';
-import { runMigrations } from './database/migrate.js';
-import { createLogger } from './shared/logger.js';
+import { loadEnv } from '@/config/env.js';
+import { createBot, registerCommands } from '@/bot/bot.js';
+import { createDatabase } from '@/database/client.js';
+import { runMigrations } from '@/database/migrate.js';
+import { createLogger } from '@/shared/logger.js';
 
 export async function start() {
   const env = loadEnv();
@@ -17,7 +17,7 @@ export async function start() {
     throw new Error('Webhook transport is not implemented yet; use BOT_TRANSPORT=polling');
   }
 
-  const bot = createBot({ token: env.BOT_TOKEN, db, logger });
+  const { bot } = createBot({ token: env.BOT_TOKEN, db, env, logger });
 
   let stopping = false;
   const shutdown = async (signal: string) => {
@@ -30,6 +30,8 @@ export async function start() {
   };
   process.once('SIGINT', () => void shutdown('SIGINT'));
   process.once('SIGTERM', () => void shutdown('SIGTERM'));
+
+  await registerCommands(bot.api);
 
   // Exactly one active long-polling instance per token.
   await bot.start({

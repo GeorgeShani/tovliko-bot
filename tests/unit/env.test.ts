@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadEnv } from '../../src/config/env.js';
+import { loadEnv } from '@/config/env.js';
 
 const base = { BOT_TOKEN: 'x', DATABASE_URL: 'postgres://u:p@localhost:5432/db' };
 

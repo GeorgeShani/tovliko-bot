@@ -1,5 +1,5 @@
 import pino from 'pino';
-import type { Env } from '../config/env.js';
+import type { Env } from '@/config/env.js';
 
 /**
  * Structured logger. Secrets must never be logged: bot token, API keys and

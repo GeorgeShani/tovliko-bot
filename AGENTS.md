@@ -4,7 +4,7 @@ Read [PLAN.md](PLAN.md) before making architectural decisions. Section 55 lists 
 development rules; the essentials:
 
 - Implement one milestone at a time; keep business logic independent of Telegram and AI.
-- Strict TypeScript, ESM with `.js` import suffixes (NodeNext). Validate all external input with Zod.
+- Strict TypeScript, ESM (NodeNext). Import internal code via the `@/` alias (= `src/`) with a `.js` suffix, e.g. `@/shared/errors.js`; never use relative `../` paths. Validate all external input with Zod.
 - Authorization lives in application services, never in prompts or AI tool availability.
 - Never log or expose assignments, anonymous message content, tokens or API keys.
 - Use pnpm. Before finishing work run: `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test`.

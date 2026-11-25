@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createPostgresSessionStorage } from '../../src/bot/session.js';
-import { createDatabase } from '../../src/database/client.js';
-import { runMigrations } from '../../src/database/migrate.js';
+import { createPostgresSessionStorage } from '@/bot/session.js';
+import { createDatabase } from '@/database/client.js';
+import { runMigrations } from '@/database/migrate.js';
 
 // Runs only when a disposable database is provided, e.g.
 // TEST_DATABASE_URL=postgres://tovliko:change-me@localhost:5432/tovliko pnpm test

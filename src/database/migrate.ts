@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
-import { loadEnv } from '../config/env.js';
-import { createDatabase, type Database } from './client.js';
+import { loadEnv } from '@/config/env.js';
+import { createDatabase, type Database } from '@/database/client.js';
 
 export const migrationsFolder = fileURLToPath(new URL('./migrations', import.meta.url));
 

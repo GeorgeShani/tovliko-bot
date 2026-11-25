@@ -17,7 +17,7 @@ exist as empty placeholders and are populated by later milestones.
 
 ## Conventions
 
-- ESM + NodeNext resolution: relative imports end in `.js`.
+- ESM + NodeNext resolution: internal imports use the `@/` alias (maps to `src/`) and end in `.js`. `pnpm build` runs `tsc-alias` to rewrite them for Node.
 - Telegram transport (`bot/`) calls application services; it holds no business rules.
 - Exactly one long-polling instance per bot token.
 - Startup fails fast if the database is unreachable; migrations run on startup.

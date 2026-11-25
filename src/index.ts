@@ -1,4 +1,4 @@
-import { start } from './app.js';
+import { start } from '@/app.js';
 
 start().catch((err: unknown) => {
   console.error(err instanceof Error ? err.message : err);
