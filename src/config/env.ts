@@ -1,0 +1,88 @@
+import { z } from 'zod';
+
+const int = (def: number) => z.coerce.number().int().nonnegative().default(def);
+
+const baseSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  APP_NAME: z.string().default('Tovliko'),
+
+  BOT_TOKEN: z.string().min(1, 'BOT_TOKEN is required'),
+  BOT_USERNAME: z.string().default(''),
+  BOT_TRANSPORT: z.enum(['polling', 'webhook']).default('polling'),
+
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+
+  DEFAULT_LANGUAGE: z.enum(['en', 'ka']).default('en'),
+  DEFAULT_TIMEZONE: z.string().default('Asia/Tbilisi'),
+  DEFAULT_CURRENCY: z.string().length(3).default('GEL'),
+
+  AI_ENABLED: z.stringbool().default(false),
+  OPENAI_API_KEY: z.string().optional(),
+  AI_ASSISTANT_MODEL: z.string().optional(),
+  AI_GIFT_MODEL: z.string().optional(),
+  AI_STRUCTURED_MODEL: z.string().optional(),
+  AI_MAX_INPUT_TOKENS: int(8000),
+  AI_MAX_OUTPUT_TOKENS: int(1500),
+  AI_MAX_STEPS: int(5),
+  AI_REQUEST_TIMEOUT_MS: int(60000),
+  AI_MAX_REQUESTS_PER_USER_PER_DAY: int(30),
+  AI_MAX_REQUESTS_PER_EVENT_PER_DAY: int(300),
+  AI_MAX_CONCURRENT_REQUESTS: int(5),
+  AI_MONTHLY_BUDGET_USD: z.coerce.number().nonnegative().default(10),
+  AI_CONVERSATION_RETENTION_DAYS: int(30),
+  AI_WEB_SEARCH_ENABLED: z.stringbool().default(false),
+  AI_MAX_WEB_SEARCHES_PER_USER_PER_DAY: int(5),
+
+  NOTIFICATION_POLL_INTERVAL_MS: int(5000),
+  NOTIFICATION_MAX_ATTEMPTS: int(5),
+
+  WEBHOOK_URL: z.string().optional(),
+  WEBHOOK_SECRET: z.string().optional(),
+
+  ANONYMOUS_MESSAGE_RETENTION_DAYS: int(90),
+  EVENT_RETENTION_DAYS: int(365),
+});
+
+/** Treat empty strings (e.g. `KEY=` in .env files) as unset. */
+function stripEmpty(source: Record<string, string | undefined>) {
+  return Object.fromEntries(Object.entries(source).filter(([, v]) => v !== undefined && v !== ''));
+}
+
+export const envSchema = baseSchema.superRefine((env, ctx) => {
+  const require = (keys: (keyof typeof env)[], reason: string) => {
+    for (const key of keys) {
+      if (!env[key]) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: `${String(key)} is required ${reason}`,
+        });
+      }
+    }
+  };
+  if (env.AI_ENABLED) {
+    require([
+      'OPENAI_API_KEY',
+      'AI_ASSISTANT_MODEL',
+      'AI_GIFT_MODEL',
+      'AI_STRUCTURED_MODEL',
+    ], 'when AI_ENABLED=true');
+  }
+  if (env.BOT_TRANSPORT === 'webhook') {
+    require(['WEBHOOK_URL', 'WEBHOOK_SECRET'], 'when BOT_TRANSPORT=webhook');
+  }
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+export function loadEnv(source: Record<string, string | undefined> = process.env): Env {
+  const result = envSchema.safeParse(stripEmpty(source));
+  if (!result.success) {
+    const details = result.error.issues
+      .map((i) => `  - ${i.path.join('.') || '(root)'}: ${i.message}`)
+      .join('\n');
+    throw new Error(`Invalid environment configuration:\n${details}`);
+  }
+  return result.data;
+}
