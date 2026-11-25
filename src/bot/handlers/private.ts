@@ -3,12 +3,16 @@ import { toKeyboard } from '@/integrations/telegram/gateway.js';
 import type { MessageView } from '@/modules/dashboards/chat-gateway.js';
 import {
   PANEL_CALLBACK_PATTERN,
+  PARTICIPANT_REMOVE_PATTERN,
   renderCancelConfirm,
   renderEditMenu,
   renderPanel,
+  renderParticipantsMenu,
   type PanelAction,
 } from '@/modules/events/event-panel-view.js';
 import type { Actor } from '@/modules/events/events.service.js';
+import { INVITE_TOKEN_PATTERN } from '@/modules/invitations/invitations.service.js';
+import { renderPersonalView } from '@/modules/participants/participant-views.js';
 import { AppError } from '@/shared/errors.js';
 import type { Logger } from '@/shared/logger.js';
 import type { Services } from '@/services.js';
@@ -39,6 +43,17 @@ async function sendView(ctx: BotContext, view: MessageView): Promise<void> {
 export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services, logger: Logger) {
   const priv = bot.chatType('private');
 
+  const refreshDashboard = (eventId: string) =>
+    services.dashboards
+      .refresh(eventId)
+      .catch((err: unknown) => logger.error({ err, eventId }, 'Dashboard refresh failed'));
+
+  async function panelView(eventId: string): Promise<MessageView> {
+    const event = await services.events.getEvent(eventId);
+    if (!event) throw new AppError('NOT_FOUND', 'Event not found.');
+    return renderPanel(event, await services.participants.stats(eventId));
+  }
+
   priv.command(
     'start',
     guarded(logger, async (ctx) => {
@@ -63,8 +78,23 @@ export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services
 
       const manage = /^manage_([0-9a-f-]{36})$/.exec(payload);
       if (manage && UUID.test(manage[1]!)) {
-        const event = await services.events.assertOrganizer(manage[1]!, actor);
-        await sendView(ctx, renderPanel(event));
+        await services.events.assertOrganizer(manage[1]!, actor);
+        await sendView(ctx, await panelView(manage[1]!));
+        return;
+      }
+
+      // Private-space onboarding (PLAN.md §13). The token only locates the
+      // event; the service also requires it to be issued to this very user
+      // and the user to be an active participant.
+      const invite = /^event_([A-Za-z0-9_-]+)$/.exec(payload);
+      if (invite && INVITE_TOKEN_PATTERN.test(invite[1]!)) {
+        const { eventId } = await services.invitations.redeem({
+          token: invite[1]!,
+          userId: actor.userId,
+        });
+        const event = await services.events.getEvent(eventId);
+        if (!event) throw new AppError('NOT_FOUND', 'Event not found.');
+        await sendView(ctx, renderPersonalView(event));
         return;
       }
 
@@ -98,16 +128,14 @@ export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services
       };
 
       // Pure navigation needs no mutation.
-      if (action === 'back' || action === 'edit' || action === 'cancel') {
+      if (action === 'back' || action === 'edit' || action === 'cancel' || action === 'people') {
         if (event.version !== version) throw new AppError('STALE', 'This panel is out of date.');
         await ctx.answerCallbackQuery();
-        await show(
-          action === 'edit'
-            ? renderEditMenu(event)
-            : action === 'cancel'
-              ? renderCancelConfirm(event)
-              : renderPanel(event),
-        );
+        if (action === 'edit') await show(renderEditMenu(event));
+        else if (action === 'cancel') await show(renderCancelConfirm(event));
+        else if (action === 'people') {
+          await show(renderParticipantsMenu(event, await services.participants.list(event.id)));
+        } else await show(await panelView(event.id));
         return;
       }
 
@@ -136,10 +164,25 @@ export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services
         expectedVersion: version,
       });
       await ctx.answerCallbackQuery({ text: 'Done ✅' });
-      await show(renderPanel(event));
-      await services.dashboards
-        .refresh(event.id)
-        .catch((err: unknown) => logger.error({ err, eventId }, 'Dashboard refresh failed'));
+      await show(await panelView(event.id));
+      await refreshDashboard(event.id);
+    }),
+  );
+
+  // Organizer removes a participant (before the draw). Authorization is
+  // enforced by the service from the participant's own event.
+  priv.callbackQuery(
+    PARTICIPANT_REMOVE_PATTERN,
+    guarded(logger, async (ctx) => {
+      const participantId = (ctx.match as unknown as string[])[1]!;
+      const event = await services.participants.remove({ actor: actorOf(ctx), participantId });
+      await ctx.answerCallbackQuery({ text: 'Removed ✅' });
+      const fresh = (await services.events.getEvent(event.id))!;
+      const view = renderParticipantsMenu(fresh, await services.participants.list(event.id));
+      await ctx
+        .editMessageText(view.text, { parse_mode: 'HTML', reply_markup: toKeyboard(view) })
+        .catch(() => undefined);
+      await refreshDashboard(event.id);
     }),
   );
 }

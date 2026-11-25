@@ -24,6 +24,16 @@ export function createTelegramGateway(api: Api): ChatGateway {
       return member.status === 'creator' || member.status === 'administrator';
     },
 
+    async isChatMember(chatId, telegramUserId) {
+      const member = await api.getChatMember(chatId, telegramUserId);
+      return (
+        member.status === 'creator' ||
+        member.status === 'administrator' ||
+        member.status === 'member' ||
+        (member.status === 'restricted' && member.is_member)
+      );
+    },
+
     async sendMessage(chatId, view) {
       const sent = await api.sendMessage(chatId, view.text, {
         parse_mode: 'HTML',

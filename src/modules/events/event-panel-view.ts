@@ -3,7 +3,11 @@ import { escapeHtml } from '@/shared/html.js';
 import { formatBudget } from '@/shared/money.js';
 import { formatDate } from '@/shared/time.js';
 import type { ButtonView, MessageView } from '@/modules/dashboards/chat-gateway.js';
-import { isEditableStatus, type EventStatus } from '@/modules/events/event-lifecycle.js';
+import {
+  isActiveStatus,
+  isEditableStatus,
+  type EventStatus,
+} from '@/modules/events/event-lifecycle.js';
 
 export const PANEL_ACTIONS = [
   'open',
@@ -12,6 +16,7 @@ export const PANEL_ACTIONS = [
   'cancel',
   'cancelyes',
   'edit',
+  'people',
   'back',
   'ef_name',
   'ef_budget',
@@ -30,6 +35,15 @@ export function panelCallback(
 }
 
 export const PANEL_CALLBACK_PATTERN = /^ev:([0-9a-f-]{36}):(\d+):([a-z_]+)$/;
+
+/** Organizer removing a participant: `pr:<participantId>:rm`. */
+export const PARTICIPANT_REMOVE_PATTERN = /^pr:([0-9a-f-]{36}):rm$/;
+
+/** Aggregate numbers only; never identities. */
+export interface PanelStats {
+  participants: number;
+  privateChatReady: number;
+}
 
 const STATUS_LABEL: Record<EventStatus, string> = {
   DRAFT: 'Draft',
@@ -57,8 +71,18 @@ function button(event: EventRow, text: string, action: PanelAction): ButtonView 
 }
 
 /** Organizer management panel (private chat). */
-export function renderPanel(event: EventRow): MessageView {
-  const text = ['⚙️ <b>Event settings</b>', '', ...summary(event)].join('\n');
+export function renderPanel(event: EventRow, stats?: PanelStats): MessageView {
+  const text = [
+    '⚙️ <b>Event settings</b>',
+    '',
+    ...summary(event),
+    ...(stats
+      ? [
+          `Participants: ${stats.participants}`,
+          `Private chats connected: ${stats.privateChatReady}/${stats.participants}`,
+        ]
+      : []),
+  ].join('\n');
   const buttons: ButtonView[][] = [];
   if (event.status === 'DRAFT') buttons.push([button(event, '▶️ Open registration', 'open')]);
   if (event.status === 'REGISTRATION_OPEN') {
@@ -66,6 +90,9 @@ export function renderPanel(event: EventRow): MessageView {
   }
   if (event.status === 'REGISTRATION_CLOSED') {
     buttons.push([button(event, '▶️ Reopen registration', 'reopen')]);
+  }
+  if (event.status !== 'DRAFT' && isActiveStatus(event.status)) {
+    buttons.push([button(event, '👥 Participants', 'people')]);
   }
   if (isEditableStatus(event.status)) {
     buttons.push([button(event, '✏️ Edit settings', 'edit')]);
@@ -96,4 +123,29 @@ export function renderCancelConfirm(event: EventRow): MessageView {
       [button(event, '❌ Yes, cancel event', 'cancelyes'), button(event, 'Keep it', 'back')],
     ],
   };
+}
+
+/** Organizer's participant list with per-person removal before the draw. */
+export function renderParticipantsMenu(
+  event: EventRow,
+  people: { participantId: string; firstName: string }[],
+): MessageView {
+  const canRemove = event.status === 'REGISTRATION_OPEN' || event.status === 'REGISTRATION_CLOSED';
+  const shown = people.slice(0, 25);
+  const lines = shown.map((p, i) => `${i + 1}. ${escapeHtml(p.firstName)}`);
+  const more = people.length - shown.length;
+  const text = [
+    `👥 <b>Participants (${people.length})</b>`,
+    '',
+    ...(lines.length > 0 ? lines : ['Nobody has joined yet.']),
+    ...(more > 0 ? [`…and ${more} more`] : []),
+    ...(canRemove && lines.length > 0 ? ['', 'Tap a name to remove that person.'] : []),
+  ].join('\n');
+  const buttons: ButtonView[][] = canRemove
+    ? shown.map((p) => [
+        { text: `❌ ${p.firstName.slice(0, 30)}`, callbackData: `pr:${p.participantId}:rm` },
+      ])
+    : [];
+  buttons.push([button(event, '⬅️ Back', 'back')]);
+  return { text, buttons };
 }

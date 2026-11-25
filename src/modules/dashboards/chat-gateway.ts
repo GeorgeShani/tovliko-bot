@@ -18,6 +18,8 @@ export type EditResult = 'edited' | 'unchanged' | 'missing';
 
 export interface ChatGateway {
   isChatAdmin(chatId: number, telegramUserId: number): Promise<boolean>;
+  /** True if the user is currently a member of the chat (admins included). */
+  isChatMember(chatId: number, telegramUserId: number): Promise<boolean>;
   sendMessage(chatId: number, view: MessageView): Promise<number>;
   editMessage(chatId: number, messageId: number, view: MessageView): Promise<EditResult>;
   deleteMessage(chatId: number, messageId: number): Promise<void>;

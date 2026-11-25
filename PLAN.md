@@ -3329,15 +3329,15 @@ through Telegram.
 
 ### Milestone 3 — Participant Management
 
-- [ ] Implement participant registration.
-- [ ] Implement participant removal before draw.
-- [ ] Implement membership verification.
-- [ ] Implement registration deadlines.
-- [ ] Implement participant limits.
-- [ ] Implement confidential confirmations.
-- [ ] Implement invitation tokens.
-- [ ] Implement private chat onboarding.
-- [ ] Implement participant readiness tracking.
+- [x] Implement participant registration.
+- [x] Implement participant removal before draw.
+- [ ] Implement membership verification. (implemented; real getChatMember not yet tried in Telegram)
+- [x] Implement registration deadlines.
+- [x] Implement participant limits.
+- [ ] Implement confidential confirmations. (implemented; not yet tried in Telegram)
+- [x] Implement invitation tokens.
+- [ ] Implement private chat onboarding. (implemented; not yet tried in Telegram)
+- [x] Implement participant readiness tracking.
 
 Exit criteria:
 

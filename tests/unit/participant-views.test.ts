@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import type { EventRow } from '@/database/schema/index.js';
+import { renderDashboard } from '@/modules/dashboards/dashboard-view.js';
+import {
+  PARTICIPANT_REMOVE_PATTERN,
+  renderPanel,
+  renderParticipantsMenu,
+} from '@/modules/events/event-panel-view.js';
+import {
+  participantsAlert,
+  renderParticipantList,
+  renderPersonalView,
+} from '@/modules/participants/participant-views.js';
+
+const base: EventRow = {
+  id: '11111111-1111-4111-8111-111111111111',
+  groupId: '22222222-2222-4222-8222-222222222222',
+  organizerId: '33333333-3333-4333-8333-333333333333',
+  name: 'Friends',
+  description: null,
+  status: 'REGISTRATION_OPEN',
+  currency: 'GEL',
+  budgetMinMinor: 5000,
+  budgetMaxMinor: 10000,
+  registrationDeadline: new Date('2026-12-10T19:59:00Z'),
+  exchangeDate: new Date('2026-12-25T19:59:00Z'),
+  timezone: 'Asia/Tbilisi',
+  minParticipants: 3,
+  maxParticipants: 10,
+  anonymousMessagingEnabled: true,
+  aiEnabled: true,
+  aiWebSearchEnabled: false,
+  version: 2,
+  createdAt: new Date(),
+  updatedAt: new Date(),
+  completedAt: null,
+};
+
+const dashboard = (status: EventRow['status'], count = 4) =>
+  renderDashboard({
+    event: { ...base, status },
+    organizer: { firstName: 'Alex' },
+    participantCount: count,
+    botUsername: 'TovlikoBot',
+  });
+const labels = (status: EventRow['status']) =>
+  dashboard(status)
+    .buttons.flat()
+    .map((b) => b.text);
+
+describe('group dashboard buttons', () => {
+  it('shows Join and Leave only while registration is open', () => {
+    expect(labels('REGISTRATION_OPEN')).toEqual(
+      expect.arrayContaining(['🎁 Join', '🚪 Leave', '👥 Participants', '💬 Open Private Space']),
+    );
+    expect(labels('REGISTRATION_CLOSED')).not.toContain('🎁 Join');
+    expect(labels('REGISTRATION_CLOSED')).toContain('🚪 Leave');
+    expect(labels('DRAFT')).toEqual(['⚙️ Event Settings']);
+  });
+
+  it('removes Join/Leave after the draw and all buttons when finished', () => {
+    expect(labels('DRAW_COMPLETED')).not.toContain('🚪 Leave');
+    expect(labels('CANCELLED')).toEqual([]);
+  });
+
+  it('uses short callback data that never carries user data', () => {
+    for (const b of dashboard('REGISTRATION_OPEN').buttons.flat()) {
+      if (b.callbackData) {
+        expect(b.callbackData.length).toBeLessThanOrEqual(64);
+        expect(b.callbackData).toMatch(/^(jn|lv|ps|pv):[0-9a-f-]{36}$/);
+      }
+    }
+  });
+
+  it('shows the count against the limit', () => {
+    expect(dashboard('REGISTRATION_OPEN', 4).text).toContain('Participants: 4 / 10');
+  });
+});
+
+describe('participant lists', () => {
+  it('escapes names in the HTML list', () => {
+    const html = renderParticipantList('A <b>', [{ firstName: '<i>Eve</i>' }]);
+    expect(html).toContain('&lt;i&gt;Eve&lt;/i&gt;');
+    expect(html).not.toContain('<i>');
+  });
+
+  it('keeps the callback alert within Telegram’s 200 character limit', () => {
+    const many = Array.from({ length: 80 }, (_, i) => ({ firstName: `Participant${i}` }));
+    const alert = participantsAlert(many);
+    expect(alert.length).toBeLessThanOrEqual(200);
+    expect(alert).toMatch(/…\+\d+$/);
+    expect(participantsAlert([])).toContain('Nobody');
+    expect(participantsAlert([{ firstName: 'Ann' }, { firstName: 'Bo' }])).toBe('👥 2: Ann, Bo');
+  });
+});
+
+describe('personal view', () => {
+  it('shows event info and never an assignment', () => {
+    const text = renderPersonalView(base).text;
+    expect(text).toContain('Friends');
+    expect(text).toContain('50–100 GEL');
+    expect(text).not.toMatch(/recipient/i);
+  });
+});
+
+describe('organizer panel', () => {
+  it('shows aggregate stats and a participants entry', () => {
+    const view = renderPanel(base, { participants: 5, privateChatReady: 3 });
+    expect(view.text).toContain('Participants: 5');
+    expect(view.text).toContain('Private chats connected: 3/5');
+    expect(view.buttons.flat().map((b) => b.text)).toContain('👥 Participants');
+  });
+
+  it('does not offer participants before registration opens', () => {
+    const view = renderPanel({ ...base, status: 'DRAFT' });
+    expect(view.buttons.flat().map((b) => b.text)).not.toContain('👥 Participants');
+  });
+
+  it('offers removal only before the draw', () => {
+    const people = [{ participantId: '44444444-4444-4444-8444-444444444444', firstName: 'Ann' }];
+    const open = renderParticipantsMenu(base, people);
+    const removeBtn = open.buttons.flat().find((b) => b.text.startsWith('❌'));
+    expect(removeBtn?.callbackData).toMatch(PARTICIPANT_REMOVE_PATTERN);
+    const drawn = renderParticipantsMenu({ ...base, status: 'DRAW_COMPLETED' }, people);
+    expect(drawn.buttons.flat().some((b) => b.text.startsWith('❌'))).toBe(false);
+  });
+});

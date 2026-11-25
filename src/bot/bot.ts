@@ -10,6 +10,7 @@ import { CREATE_EVENT_CONVERSATION, createEventWizard } from '@/bot/conversation
 import { EDIT_EVENT_CONVERSATION, editEventWizard } from '@/bot/conversations/edit-event.js';
 import { registerGroupHandlers } from '@/bot/handlers/group.js';
 import { registerMembership } from '@/bot/handlers/membership.js';
+import { registerParticipation } from '@/bot/handlers/participation.js';
 import { registerPrivateHandlers } from '@/bot/handlers/private.js';
 import { createPostgresSessionStorage, createPostgresStorage } from '@/bot/session.js';
 
@@ -78,6 +79,7 @@ export function createBot(opts: {
 
   registerMembership(bot, services, logger);
   registerGroupHandlers(bot, services, logger);
+  registerParticipation(bot, services, logger);
   registerPrivateHandlers(bot, services, logger);
 
   bot.catch((err) => {
@@ -102,6 +104,9 @@ export async function registerCommands(api: Api): Promise<void> {
     [
       { command: 'create', description: 'Create a Secret Santa event' },
       { command: 'santa', description: 'Show the event dashboard' },
+      { command: 'join', description: 'Join the Secret Santa' },
+      { command: 'leave', description: 'Leave the Secret Santa' },
+      { command: 'participants', description: 'See who is participating' },
       { command: 'setup', description: 'Check Tovliko setup' },
     ],
     { scope: { type: 'all_group_chats' } },

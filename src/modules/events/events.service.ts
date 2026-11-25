@@ -1,6 +1,12 @@
-import { and, eq, notInArray, sql } from 'drizzle-orm';
+import { and, count, eq, notInArray, sql } from 'drizzle-orm';
 import type { Database } from '@/database/client.js';
-import { eventOrganizers, events, groups, type EventRow } from '@/database/schema/index.js';
+import {
+  eventOrganizers,
+  events,
+  groups,
+  participants,
+  type EventRow,
+} from '@/database/schema/index.js';
 import { AppError } from '@/shared/errors.js';
 import type { ChatGateway } from '@/modules/dashboards/chat-gateway.js';
 import { eventConfigSchema, type EventConfig } from '@/modules/events/event-config.js';
@@ -212,6 +218,19 @@ export class EventsService {
       });
       if (!parsed.success) throw validationError(parsed.error.issues);
       const cfg = parsed.data;
+
+      if (cfg.maxParticipants != null) {
+        const [row] = await tx
+          .select({ n: count() })
+          .from(participants)
+          .where(and(eq(participants.eventId, event.id), eq(participants.status, 'ACTIVE')));
+        if (cfg.maxParticipants < (row?.n ?? 0)) {
+          throw new AppError(
+            'VALIDATION',
+            `The limit is below the current number of participants (${row?.n}).`,
+          );
+        }
+      }
 
       const [updated] = await tx
         .update(events)

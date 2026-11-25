@@ -129,3 +129,49 @@ export const groupDashboards = pgTable('group_dashboards', {
 export type EventRow = typeof events.$inferSelect;
 export type GroupRow = typeof groups.$inferSelect;
 export type UserRow = typeof users.$inferSelect;
+
+export const PARTICIPANT_STATUSES = ['ACTIVE', 'LEFT', 'REMOVED'] as const;
+export type ParticipantStatus = (typeof PARTICIPANT_STATUSES)[number];
+export const participantStatus = pgEnum('participant_status', PARTICIPANT_STATUSES);
+
+export const participants = pgTable(
+  'participants',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    status: participantStatus('status').notNull().default('ACTIVE'),
+    joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('participants_event_user_unique').on(t.eventId, t.userId)],
+);
+
+/**
+ * Onboarding deep-link tokens. Only a SHA-256 hash is stored. A token is bound
+ * to one user (`userId`) and never grants access by itself: redemption also
+ * requires that user to be an active participant.
+ */
+export const invitations = pgTable(
+  'invitations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id').references(() => users.id),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    maxUses: integer('max_uses'),
+    uses: integer('uses').notNull().default(0),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check('invitations_uses_non_negative', sql`${t.uses} >= 0`)],
+);
+
+export type ParticipantRow = typeof participants.$inferSelect;

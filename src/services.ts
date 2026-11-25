@@ -3,6 +3,8 @@ import type { Database } from '@/database/client.js';
 import { DashboardsService } from '@/modules/dashboards/dashboards.service.js';
 import type { ChatGateway } from '@/modules/dashboards/chat-gateway.js';
 import { EventsService } from '@/modules/events/events.service.js';
+import { InvitationsService } from '@/modules/invitations/invitations.service.js';
+import { ParticipantsService } from '@/modules/participants/participants.service.js';
 import { GroupsService } from '@/modules/groups/groups.service.js';
 import { UsersService } from '@/modules/users/users.service.js';
 import type { Logger } from '@/shared/logger.js';
@@ -12,6 +14,8 @@ export interface Services {
   users: UsersService;
   groups: GroupsService;
   events: EventsService;
+  participants: ParticipantsService;
+  invitations: InvitationsService;
   dashboards: DashboardsService;
   gateway: ChatGateway;
   botUsername: () => string;
@@ -25,6 +29,7 @@ export function createServices(deps: {
   botUsername: () => string;
 }): Services {
   const { db, gateway, env, logger, botUsername } = deps;
+  const participants = new ParticipantsService(db, gateway);
   return {
     users: new UsersService(db),
     groups: new GroupsService(db, {
@@ -32,7 +37,9 @@ export function createServices(deps: {
       currency: env.DEFAULT_CURRENCY,
     }),
     events: new EventsService(db, gateway),
-    dashboards: new DashboardsService(db, gateway, botUsername, logger),
+    participants,
+    invitations: new InvitationsService(db, participants),
+    dashboards: new DashboardsService(db, gateway, botUsername, logger, participants),
     gateway,
     botUsername,
   };

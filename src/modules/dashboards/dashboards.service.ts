@@ -3,6 +3,7 @@ import type { Database } from '@/database/client.js';
 import { events, groupDashboards, groups, users } from '@/database/schema/index.js';
 import type { Logger } from '@/shared/logger.js';
 import type { ChatGateway, MessageView } from '@/modules/dashboards/chat-gateway.js';
+import type { ParticipantsService } from '@/modules/participants/participants.service.js';
 import { renderDashboard } from '@/modules/dashboards/dashboard-view.js';
 
 export class DashboardsService {
@@ -11,6 +12,7 @@ export class DashboardsService {
     private readonly gateway: ChatGateway,
     private readonly botUsername: () => string,
     private readonly logger: Logger,
+    private readonly participants: ParticipantsService,
   ) {}
 
   /**
@@ -20,7 +22,7 @@ export class DashboardsService {
   async refresh(eventId: string): Promise<void> {
     const ctx = await this.load(eventId);
     if (!ctx) return;
-    const view = this.render(ctx);
+    const view = await this.render(ctx);
 
     if (!ctx.dashboard) {
       await this.sendAndStore(ctx.chatId, eventId, view);
@@ -46,14 +48,16 @@ export class DashboardsService {
         .deleteMessage(ctx.dashboard.telegramChatId, ctx.dashboard.telegramMessageId)
         .catch(() => undefined); // best effort: it may already be gone
     }
-    await this.sendAndStore(ctx.chatId, eventId, this.render(ctx));
+    await this.sendAndStore(ctx.chatId, eventId, await this.render(ctx));
   }
 
-  private render(ctx: NonNullable<Awaited<ReturnType<DashboardsService['load']>>>): MessageView {
+  private async render(
+    ctx: NonNullable<Awaited<ReturnType<DashboardsService['load']>>>,
+  ): Promise<MessageView> {
     return renderDashboard({
       event: ctx.event,
       organizer: ctx.organizer,
-      participantCount: 0, // participants arrive with Milestone 3
+      participantCount: await this.participants.countActiveParticipants(ctx.event.id),
       botUsername: this.botUsername(),
     });
   }

@@ -49,7 +49,7 @@ describe('group dashboard view', () => {
   });
 
   it('links settings to a private deep link and never leaks secrets', () => {
-    const btn = view.buttons[0]![0]!;
+    const btn = view.buttons.flat().find((b) => b.url)!;
     expect(btn.url).toBe(`https://t.me/TovlikoBot?start=manage_${event.id}`);
   });
 

@@ -3,8 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase } from '@/database/client.js';
 import { runMigrations } from '@/database/migrate.js';
 import { events, groups, users } from '@/database/schema/index.js';
-import type { ChatGateway, EditResult, MessageView } from '@/modules/dashboards/chat-gateway.js';
+import { FakeGateway } from '../fixtures/fake-gateway.js';
 import { DashboardsService } from '@/modules/dashboards/dashboards.service.js';
+import { ParticipantsService } from '@/modules/participants/participants.service.js';
 import { EventsService, type Actor } from '@/modules/events/events.service.js';
 import { GroupsService } from '@/modules/groups/groups.service.js';
 import { UsersService } from '@/modules/users/users.service.js';
@@ -13,34 +14,6 @@ import { createLogger } from '@/shared/logger.js';
 
 // Requires a disposable database: TEST_DATABASE_URL=postgres://... pnpm test
 const url = process.env.TEST_DATABASE_URL;
-
-class FakeGateway implements ChatGateway {
-  admins = new Set<string>();
-  sent: { chatId: number; messageId: number; view: MessageView }[] = [];
-  edits: { messageId: number; view: MessageView }[] = [];
-  deleted: number[] = [];
-  existing = new Set<number>();
-  private next = 1000;
-
-  async isChatAdmin(chatId: number, userId: number) {
-    return this.admins.has(`${chatId}:${userId}`);
-  }
-  async sendMessage(chatId: number, view: MessageView) {
-    const messageId = this.next++;
-    this.sent.push({ chatId, messageId, view });
-    this.existing.add(messageId);
-    return messageId;
-  }
-  async editMessage(_c: number, messageId: number, view: MessageView): Promise<EditResult> {
-    if (!this.existing.has(messageId)) return 'missing';
-    this.edits.push({ messageId, view });
-    return 'edited';
-  }
-  async deleteMessage(_c: number, messageId: number) {
-    this.existing.delete(messageId);
-    this.deleted.push(messageId);
-  }
-}
 
 describe.skipIf(!url)('events (PostgreSQL)', () => {
   const { db, pool } = createDatabase(url ?? '');
@@ -54,6 +27,7 @@ describe.skipIf(!url)('events (PostgreSQL)', () => {
     gateway,
     () => 'TovlikoBot',
     createLogger({ LOG_LEVEL: 'silent', NODE_ENV: 'test', APP_NAME: 'test' }),
+    new ParticipantsService(db, gateway),
   );
 
   const run = Date.now() % 1_000_000_000;
