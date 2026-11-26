@@ -29,6 +29,13 @@
       "when": 1795634803690,
       "tag": "0003_draw_topics_wishlists",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795671500685,
+      "tag": "0004_ai",
+      "breakpoints": true
     }
   ]
 }

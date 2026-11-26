@@ -35,6 +35,13 @@ Never use the production bot token for development or tests.
 | `pnpm db:generate`  | Generate a Drizzle migration from the schema |
 | `pnpm db:migrate`   | Apply migrations                             |
 
+## AI features
+
+AI is optional. To enable it set `AI_ENABLED=true`, `OPENAI_API_KEY` and the three model ids
+(`AI_ASSISTANT_MODEL`, `AI_GIFT_MODEL`, `AI_STRUCTURED_MODEL`); limits, retention and cost
+estimation are configurable (see `.env.example`). Users opt in via `/privacy` and `/settings`.
+See [docs/AI-ARCHITECTURE.md](docs/AI-ARCHITECTURE.md).
+
 ## Docs
 
 See [docs/](docs/): architecture and database notes. Status of work is tracked in the

@@ -136,3 +136,40 @@ describe('organizer panel', () => {
     expect(drawn.buttons.flat().some((b) => b.text.startsWith('❌'))).toBe(false);
   });
 });
+
+describe('organizer panel: AI preferences', () => {
+  const labels = (ai?: { available: boolean; webAvailable: boolean }, over: object = {}) =>
+    renderPanel({ ...base, ...over } as EventRow, undefined, ai)
+      .buttons.flat()
+      .map((b) => b.text);
+
+  it('offers nothing AI-related when AI is unavailable', () => {
+    expect(labels()).not.toContain('🤖 Turn AI off');
+    expect(renderPanel(base).text).not.toContain('AI features');
+  });
+  it('lets organizers switch AI and web research per event', () => {
+    const both = labels({ available: true, webAvailable: true });
+    expect(both).toEqual(expect.arrayContaining(['🤖 Turn AI off', '🔎 Turn web research on']));
+    expect(
+      labels(
+        { available: true, webAvailable: true },
+        { aiEnabled: false, aiWebSearchEnabled: false },
+      ),
+    ).toEqual(expect.arrayContaining(['🤖 Turn AI on']));
+    // No web toggle when the bot-wide switch is off, or while AI is off for the event.
+    expect(labels({ available: true, webAvailable: false })).not.toContain(
+      '🔎 Turn web research on',
+    );
+    expect(labels({ available: true, webAvailable: true }, { aiEnabled: false })).not.toContain(
+      '🔎 Turn web research on',
+    );
+  });
+  it('shows the current settings', () => {
+    const text = renderPanel({ ...base, aiWebSearchEnabled: true }, undefined, {
+      available: true,
+      webAvailable: true,
+    }).text;
+    expect(text).toContain('AI features: on');
+    expect(text).toContain('Web research for gift ideas: on');
+  });
+});

@@ -3,6 +3,8 @@ import { Bot, session, type Api } from 'grammy';
 import type { Env } from '@/config/env.js';
 import type { Database } from '@/database/client.js';
 import { createTelegramGateway } from '@/integrations/telegram/gateway.js';
+import type { AiModelSet } from '@/ai/ai.service.js';
+import type { AiConfig } from '@/ai/config.js';
 import { createServices, type Services } from '@/services.js';
 import type { Logger } from '@/shared/logger.js';
 import type { BotContext } from '@/bot/context.js';
@@ -13,6 +15,13 @@ import { registerMembership } from '@/bot/handlers/membership.js';
 import { registerParticipation } from '@/bot/handlers/participation.js';
 import { registerPrivateHandlers } from '@/bot/handlers/private.js';
 import { registerPrivateSpace } from '@/bot/handlers/private-space.js';
+import { cancelAiRun, registerAiHandlers } from '@/bot/handlers/ai.js';
+import {
+  EVENT_AI_CONVERSATION,
+  WISHLIST_AI_CONVERSATION,
+  eventAiWizard,
+  wishlistAiWizard,
+} from '@/bot/conversations/ai-wizards.js';
 import {
   WISHLIST_ADD_CONVERSATION,
   WISHLIST_TEXT_CONVERSATION,
@@ -25,15 +34,19 @@ export function createBot(opts: {
   token: string;
   db: Database;
   env: Pick<Env, 'DEFAULT_TIMEZONE' | 'DEFAULT_CURRENCY'>;
+  aiConfig: AiConfig;
+  aiProvider: AiModelSet | null;
   logger: Logger;
 }): { bot: Bot<BotContext>; services: Services } {
-  const { token, db, env, logger } = opts;
+  const { token, db, env, logger, aiConfig, aiProvider } = opts;
   const bot = new Bot<BotContext>(token);
 
   const services = createServices({
     db,
     gateway: createTelegramGateway(bot.api),
     env,
+    aiConfig,
+    aiProvider,
     logger,
     botUsername: () => {
       const username = bot.botInfo.username;
@@ -78,19 +91,23 @@ export function createBot(opts: {
   );
   // Registered before the conversations so it always works.
   bot.command('cancel', async (ctx) => {
+    const stopped = ctx.chat ? cancelAiRun(ctx.chat.id) : false;
     await ctx.conversation.exitAll();
-    await ctx.reply('☃️ Cancelled.');
+    if (!stopped) await ctx.reply('☃️ Cancelled.');
   });
   bot.use(createConversation(createEventWizard(services), CREATE_EVENT_CONVERSATION));
   bot.use(createConversation(editEventWizard(services), EDIT_EVENT_CONVERSATION));
   bot.use(createConversation(wishlistAddWizard(services), WISHLIST_ADD_CONVERSATION));
   bot.use(createConversation(wishlistTextWizard(services), WISHLIST_TEXT_CONVERSATION));
+  bot.use(createConversation(wishlistAiWizard(services), WISHLIST_AI_CONVERSATION));
+  bot.use(createConversation(eventAiWizard(services), EVENT_AI_CONVERSATION));
 
   registerMembership(bot, services, logger);
   registerGroupHandlers(bot, services, logger);
   registerParticipation(bot, services, logger);
   registerPrivateHandlers(bot, services, logger);
   registerPrivateSpace(bot, services, logger);
+  registerAiHandlers(bot, services, logger); // last: its catch-all text handler must not shadow others
 
   bot.catch((err) => {
     // Log the error only; update payloads may contain private user content.
@@ -109,6 +126,11 @@ export async function registerCommands(api: Api): Promise<void> {
       { command: 'events', description: 'List my events' },
       { command: 'recipient', description: 'Reveal my secret recipient' },
       { command: 'wishlist', description: 'Manage my wishlist' },
+      { command: 'ask', description: 'Ask Tovliko anything' },
+      { command: 'giftideas', description: 'AI gift ideas for my recipient' },
+      { command: 'settings', description: 'AI and other settings' },
+      { command: 'privacy', description: 'AI privacy information' },
+      { command: 'reset_ai', description: 'Forget our AI conversation' },
       { command: 'cancel', description: 'Cancel the current step' },
     ],
     { scope: { type: 'all_private_chats' } },
@@ -121,6 +143,7 @@ export async function registerCommands(api: Api): Promise<void> {
       { command: 'leave', description: 'Leave the Secret Santa' },
       { command: 'participants', description: 'See who is participating' },
       { command: 'draw', description: 'Give out the names (organizer)' },
+      { command: 'ask', description: 'Ask Tovliko about the event' },
       { command: 'setup', description: 'Check Tovliko setup' },
     ],
     { scope: { type: 'all_group_chats' } },

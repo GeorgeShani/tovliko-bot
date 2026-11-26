@@ -324,3 +324,161 @@ export type AssignmentRow = typeof assignments.$inferSelect;
 export type NotificationJobRow = typeof notificationJobs.$inferSelect;
 export type WishlistRow = typeof wishlists.$inferSelect;
 export type WishlistItemRow = typeof wishlistItems.$inferSelect;
+
+export const AI_ASSISTANT_TYPES = [
+  'GENERAL',
+  'GIFT_ADVISOR',
+  'WISHLIST',
+  'ORGANIZER',
+  'MESSAGING',
+] as const;
+export type AiAssistantType = (typeof AI_ASSISTANT_TYPES)[number];
+export const aiAssistantType = pgEnum('ai_assistant_type', AI_ASSISTANT_TYPES);
+
+export const aiConversationStatus = pgEnum('ai_conversation_status', ['ACTIVE', 'RESET']);
+export const aiMessageRole = pgEnum('ai_message_role', ['user', 'assistant']);
+
+/** One conversation per (user, chat, topic, assistant). Never shared across users or events. */
+export const aiConversations = pgTable(
+  'ai_conversations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    eventId: uuid('event_id').references(() => events.id, { onDelete: 'cascade' }),
+    telegramChatId: bigint('telegram_chat_id', { mode: 'number' }).notNull(),
+    messageThreadId: bigint('message_thread_id', { mode: 'number' }),
+    assistantType: aiAssistantType('assistant_type').notNull(),
+    status: aiConversationStatus('status').notNull().default('ACTIVE'),
+    /** Model-written digest of older turns; treated as untrusted data when replayed. */
+    summary: text('summary'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+  },
+  (t) => [index('ai_conversations_user_idx').on(t.userId, t.status)],
+);
+
+/** Only plain user/assistant text is kept: no tool calls or tool results (which may hold private data). */
+export const aiMessages = pgTable(
+  'ai_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => aiConversations.id, { onDelete: 'cascade' }),
+    role: aiMessageRole('role').notNull(),
+    content: jsonb('content').$type<{ text: string }>().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('ai_messages_conversation_idx').on(t.conversationId, t.createdAt)],
+);
+
+export const aiUsageStatus = pgEnum('ai_usage_status', [
+  'SUCCESS',
+  'ERROR',
+  'TIMEOUT',
+  'INVALID_OUTPUT',
+  'ABORTED',
+]);
+
+export const aiUsage = pgTable(
+  'ai_usage',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    eventId: uuid('event_id').references(() => events.id, { onDelete: 'set null' }),
+    conversationId: uuid('conversation_id').references(() => aiConversations.id, {
+      onDelete: 'set null',
+    }),
+    provider: text('provider').notNull(),
+    model: text('model').notNull(),
+    assistantType: aiAssistantType('assistant_type').notNull(),
+    inputTokens: integer('input_tokens').notNull().default(0),
+    outputTokens: integer('output_tokens').notNull().default(0),
+    cachedTokens: integer('cached_tokens'),
+    /** Estimated from a configurable price table; provider billing is authoritative. */
+    estimatedCostMicroUsd: bigint('estimated_cost_micro_usd', { mode: 'number' })
+      .notNull()
+      .default(0),
+    webSearches: integer('web_searches').notNull().default(0),
+    durationMs: integer('duration_ms').notNull().default(0),
+    status: aiUsageStatus('status').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      'ai_usage_non_negative',
+      sql`${t.inputTokens} >= 0 and ${t.outputTokens} >= 0 and ${t.estimatedCostMicroUsd} >= 0 and ${t.durationMs} >= 0`,
+    ),
+    index('ai_usage_user_day_idx').on(t.userId, t.createdAt),
+    index('ai_usage_event_day_idx').on(t.eventId, t.createdAt),
+    index('ai_usage_created_idx').on(t.createdAt),
+  ],
+);
+
+export const AI_ACTION_TYPES = [
+  'WISHLIST_UPDATE',
+  'GIFT_STATUS_UPDATE',
+  'EVENT_CREATE',
+  'EVENT_SETTINGS_UPDATE',
+  'REGISTRATION_CLOSE',
+  'ANNOUNCEMENT',
+] as const;
+export type AiActionType = (typeof AI_ACTION_TYPES)[number];
+export const aiActionType = pgEnum('ai_action_type', AI_ACTION_TYPES);
+export const aiActionStatus = pgEnum('ai_action_status', [
+  'PENDING',
+  'EXECUTING',
+  'COMPLETED',
+  'FAILED',
+  'CANCELLED',
+  'EXPIRED',
+]);
+
+/** A sensitive change proposed by AI that only runs after the user presses Confirm. */
+export const aiPendingActions = pgTable(
+  'ai_pending_actions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    eventId: uuid('event_id').references(() => events.id, { onDelete: 'cascade' }),
+    actionType: aiActionType('action_type').notNull(),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+    expectedEventVersion: integer('expected_event_version'),
+    status: aiActionStatus('status').notNull().default('PENDING'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    executedAt: timestamp('executed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('ai_pending_actions_user_idx').on(t.userId, t.status)],
+);
+
+export const aiGiftRecommendations = pgTable(
+  'ai_gift_recommendations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    assignmentId: uuid('assignment_id')
+      .notNull()
+      .references(() => assignments.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    mode: text('mode').notNull().default('fresh'),
+    recommendations: jsonb('recommendations').$type<unknown[]>().notNull(),
+    researchSources: jsonb('research_sources').$type<{ url: string; retrievedAt: string }[]>(),
+    model: text('model').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+  },
+  (t) => [index('ai_gift_recs_assignment_idx').on(t.assignmentId, t.createdAt)],
+);
+
+export type AiPendingActionRow = typeof aiPendingActions.$inferSelect;
+export type AiConversationRow = typeof aiConversations.$inferSelect;
+export type AiMessageRow = typeof aiMessages.$inferSelect;

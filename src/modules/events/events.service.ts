@@ -1,5 +1,5 @@
 import { and, count, eq, notInArray, sql } from 'drizzle-orm';
-import type { Database } from '@/database/client.js';
+import type { Database, DbExecutor } from '@/database/client.js';
 import {
   eventOrganizers,
   events,
@@ -198,39 +198,7 @@ export class EventsService {
         throw new AppError('INVALID_STATE', 'Settings can no longer be changed.');
       }
 
-      const deadlineChanged =
-        input.patch.registrationDeadline !== undefined &&
-        input.patch.registrationDeadline.getTime() !== event.registrationDeadline.getTime();
-      const parsed = eventConfigSchema(
-        deadlineChanged ? { requireFutureDeadlineAfter: this.now() } : {},
-      ).safeParse({
-        name: event.name,
-        description: event.description,
-        currency: event.currency,
-        budgetMinMinor: event.budgetMinMinor,
-        budgetMaxMinor: event.budgetMaxMinor,
-        registrationDeadline: event.registrationDeadline,
-        exchangeDate: event.exchangeDate,
-        timezone: event.timezone,
-        minParticipants: event.minParticipants,
-        maxParticipants: event.maxParticipants,
-        ...input.patch,
-      });
-      if (!parsed.success) throw validationError(parsed.error.issues);
-      const cfg = parsed.data;
-
-      if (cfg.maxParticipants != null) {
-        const [row] = await tx
-          .select({ n: count() })
-          .from(participants)
-          .where(and(eq(participants.eventId, event.id), eq(participants.status, 'ACTIVE')));
-        if (cfg.maxParticipants < (row?.n ?? 0)) {
-          throw new AppError(
-            'VALIDATION',
-            `The limit is below the current number of participants (${row?.n}).`,
-          );
-        }
-      }
+      const cfg = await this.validateSettings(tx, event, input.patch);
 
       const [updated] = await tx
         .update(events)
@@ -250,6 +218,102 @@ export class EventsService {
         .returning();
       return updated!;
     });
+  }
+
+  /** Organizer's AI preferences for the event (PLAN.md §10, item 13). */
+  async setAiOptions(input: {
+    actor: Actor;
+    eventId: string;
+    expectedVersion: number;
+    aiEnabled?: boolean;
+    aiWebSearchEnabled?: boolean;
+  }): Promise<EventRow> {
+    return this.db.transaction(async (tx) => {
+      const event = await this.lockForOrganizer(tx, input.eventId, input.actor);
+      this.assertVersion(event, input.expectedVersion);
+      if (FINAL_STATUSES.includes(event.status)) {
+        throw new AppError('INVALID_STATE', 'This event has ended.');
+      }
+      const [updated] = await tx
+        .update(events)
+        .set({
+          ...(input.aiEnabled !== undefined ? { aiEnabled: input.aiEnabled } : {}),
+          ...(input.aiWebSearchEnabled !== undefined
+            ? { aiWebSearchEnabled: input.aiWebSearchEnabled }
+            : {}),
+          version: sql`${events.version} + 1`,
+          updatedAt: sql`now()`,
+        })
+        .where(eq(events.id, event.id))
+        .returning();
+      return updated!;
+    });
+  }
+
+  /** Validate an edit without applying it (used to preview AI-proposed changes). */
+  async previewSettings(input: {
+    actor: Actor;
+    eventId: string;
+    patch: EventSettingsPatch;
+  }): Promise<{ event: EventRow; config: EventConfig }> {
+    const event = await this.assertOrganizer(input.eventId, input.actor);
+    if (!isEditableStatus(event.status)) {
+      throw new AppError('INVALID_STATE', 'Settings can no longer be changed.');
+    }
+    return { event, config: await this.validateSettings(this.db, event, input.patch) };
+  }
+
+  /** Active events the user organizes, oldest first. */
+  async listOrganizedActive(userId: string): Promise<EventRow[]> {
+    const rows = await this.db
+      .select({ event: events })
+      .from(eventOrganizers)
+      .innerJoin(events, eq(events.id, eventOrganizers.eventId))
+      .where(
+        and(eq(eventOrganizers.userId, userId), notInArray(events.status, [...FINAL_STATUSES])),
+      );
+    return rows.map((r) => r.event).sort((x, y) => x.createdAt.getTime() - y.createdAt.getTime());
+  }
+
+  /** Merge a patch into the event, validate it, and check it against current participants. */
+  private async validateSettings(
+    executor: DbExecutor,
+    event: EventRow,
+    patch: EventSettingsPatch,
+  ): Promise<EventConfig> {
+    const deadlineChanged =
+      patch.registrationDeadline !== undefined &&
+      patch.registrationDeadline.getTime() !== event.registrationDeadline.getTime();
+    const parsed = eventConfigSchema(
+      deadlineChanged ? { requireFutureDeadlineAfter: this.now() } : {},
+    ).safeParse({
+      name: event.name,
+      description: event.description,
+      currency: event.currency,
+      budgetMinMinor: event.budgetMinMinor,
+      budgetMaxMinor: event.budgetMaxMinor,
+      registrationDeadline: event.registrationDeadline,
+      exchangeDate: event.exchangeDate,
+      timezone: event.timezone,
+      minParticipants: event.minParticipants,
+      maxParticipants: event.maxParticipants,
+      ...patch,
+    });
+    if (!parsed.success) throw validationError(parsed.error.issues);
+    const cfg = parsed.data;
+    if (cfg.maxParticipants != null) {
+      const [row] = await executor
+        .select({ n: count() })
+        .from(participants)
+        .where(and(eq(participants.eventId, event.id), eq(participants.status, 'ACTIVE')));
+      if (cfg.maxParticipants < (row?.n ?? 0)) {
+        throw new AppError(
+          'VALIDATION',
+          `The limit is below the current number of participants (${row?.n}).`,
+        );
+      }
+    }
+    return cfg;
   }
 
   private async lockForOrganizer(tx: Tx, eventId: string, actor: Actor): Promise<EventRow> {

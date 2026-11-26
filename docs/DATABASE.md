@@ -41,3 +41,13 @@ PLAN.md §38 are added by the milestone that first needs them.
   (user removed it; recreated on demand).
 - `wishlists` / `wishlist_items` — one wishlist per participant; visible to its owner and, after the
   draw, to the owner's assigned giver only.
+
+## Milestone 6–8 tables
+
+- `ai_conversations` / `ai_messages` — per user, chat and topic memory (plain text only), with a
+  summary column and an expiry used by the retention purge.
+- `ai_usage` — one row per AI call: model, tokens, cached tokens, estimated cost in micro-USD, web
+  searches, duration, status. Drives the daily and monthly limits.
+- `ai_pending_actions` — AI proposals awaiting confirmation (`PENDING` → `EXECUTING` →
+  `COMPLETED` / `FAILED` / `CANCELLED` / `EXPIRED`), bound to the user and optionally an event version.
+- `ai_gift_recommendations` — recommendation history per assignment, with research sources.

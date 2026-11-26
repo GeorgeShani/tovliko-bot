@@ -28,6 +28,7 @@ const event = {
 
 const wishlist: WishlistView = {
   ownerName: 'Mariam <b>',
+  ownerUserId: 'user-1',
   wishlist: {
     id: 'w',
     participantId: 'p',

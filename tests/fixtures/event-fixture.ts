@@ -12,13 +12,54 @@ import { ParticipantsService } from '@/modules/participants/participants.service
 import { PrivateSpaceService } from '@/modules/topics/private-space.service.js';
 import { UsersService } from '@/modules/users/users.service.js';
 import { WishlistsService } from '@/modules/wishlists/wishlists.service.js';
+import type { AiConfig } from '@/ai/config.js';
+import { createServices, type Services } from '@/services.js';
 import { createLogger } from '@/shared/logger.js';
+import { scriptedModel, type ScriptedModel } from './mock-ai.js';
 import { FakeGateway } from './fake-gateway.js';
 
 let sequence = 0;
 
 /** Everything an integration test needs, wired against a real PostgreSQL and a fake Telegram. */
-export function createFixture(url: string, options: { random?: RandomInt } = {}) {
+/** Defaults tuned for tests; every limit can be overridden per fixture. */
+export function testAiConfig(over: Partial<AiConfig> = {}): AiConfig {
+  const { limits, ...rest } = over;
+  return {
+    enabled: true,
+    openAiApiKey: 'test-key',
+    models: {
+      assistant: 'mock-assistant',
+      giftAdvisor: 'mock-gift',
+      structured: 'mock-structured',
+    },
+    limits: {
+      maxInputTokens: 8000,
+      maxOutputTokens: 1500,
+      maxSteps: 5,
+      requestTimeoutMs: 5000,
+      maxRequestsPerUserPerDay: 100,
+      maxRequestsPerEventPerDay: 1000,
+      maxConcurrentRequests: 5,
+      monthlyBudgetUsd: 1000,
+      maxWebSearchesPerUserPerDay: 5,
+      ...limits,
+    },
+    webSearchEnabled: false,
+    conversationRetentionDays: 30,
+    historyMessages: 12,
+    summaryTriggerMessages: 30,
+    pendingActionTtlMs: 30 * 60_000,
+    pricing: { 'mock-assistant': { inputPerMTok: 1, outputPerMTok: 2 } },
+    fallbackPrice: { inputPerMTok: 1, outputPerMTok: 1 },
+    adminTelegramIds: [],
+    ...rest,
+  };
+}
+
+export function createFixture(
+  url: string,
+  options: { random?: RandomInt; ai?: Partial<AiConfig> } = {},
+) {
   const { db, pool } = createDatabase(url);
   const gateway = new FakeGateway();
   const clock = { now: new Date('2026-12-01T00:00:00Z') };
@@ -34,6 +75,32 @@ export function createFixture(url: string, options: { random?: RandomInt } = {})
   const wishlists = new WishlistsService(db, now);
   const privateSpace = new PrivateSpaceService(db, gateway, assignments, logger);
   const invitations = new InvitationsService(db, participants, now);
+
+  // Full service graph wired to scripted mock models (no network, ever).
+  const aiConfig = testAiConfig(options.ai);
+  const mocks: Record<'assistant' | 'giftAdvisor' | 'structured', ScriptedModel> = {
+    assistant: scriptedModel([{ text: 'ok' }]),
+    giftAdvisor: scriptedModel([{ text: '{}' }]),
+    structured: scriptedModel([{ text: '{}' }]),
+  };
+  const webTools = { value: {} as Record<string, never> };
+  const app: Services = createServices({
+    db,
+    gateway,
+    env: { DEFAULT_TIMEZONE: 'Asia/Tbilisi', DEFAULT_CURRENCY: 'GEL' },
+    aiConfig,
+    aiProvider: {
+      models: {
+        assistant: mocks.assistant.model,
+        giftAdvisor: mocks.giftAdvisor.model,
+        structured: mocks.structured.model,
+      },
+      ids: aiConfig.models,
+      webSearchTools: () => webTools.value,
+    },
+    logger,
+    botUsername: () => 'TovlikoTestBot',
+  });
 
   const run = (Date.now() % 100_000) * 1000 + sequence++;
   const chatId = -(3_000_000_000_000 + run);
@@ -51,11 +118,15 @@ export function createFixture(url: string, options: { random?: RandomInt } = {})
   }
 
   /** A user who is a member of the main group; `ready` means they started the bot. */
-  async function newUser(name?: string, opts: { ready?: boolean; inGroup?: boolean } = {}) {
+  async function newUser(
+    name?: string,
+    opts: { ready?: boolean; inGroup?: boolean; ai?: boolean } = {},
+  ) {
     const telegramId = nextTg++;
     createdTelegramIds.push(telegramId);
     const label = name ?? `User${++counter}`;
     const row = await usersSvc.upsertFromTelegram({ telegramId, firstName: label });
+    if (opts.ai !== false) await usersSvc.setAiConsent(row.id, true);
     if (opts.inGroup !== false) gateway.members.add(`${chatId}:${telegramId}`);
     if (opts.ready !== false) await usersSvc.setPrivateChat(row.id, telegramId, true);
     return { actor: { userId: row.id, telegramId } as Actor, name: label };
@@ -124,6 +195,10 @@ export function createFixture(url: string, options: { random?: RandomInt } = {})
     clock,
     logger,
     chatId,
+    app,
+    mocks,
+    aiConfig,
+    webTools,
     services: {
       users: usersSvc,
       groups: groupsSvc,

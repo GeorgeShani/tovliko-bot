@@ -1,4 +1,6 @@
 import { loadEnv } from '@/config/env.js';
+import { buildAiConfig } from '@/ai/config.js';
+import { createAiModels } from '@/ai/providers/openai.provider.js';
 import { createBot, registerCommands } from '@/bot/bot.js';
 import { createDatabase } from '@/database/client.js';
 import { NotificationProcessor } from '@/jobs/processor.js';
@@ -18,7 +20,28 @@ export async function start() {
     throw new Error('Webhook transport is not implemented yet; use BOT_TRANSPORT=polling');
   }
 
-  const { bot, services } = createBot({ token: env.BOT_TOKEN, db, env, logger });
+  // Misconfigured AI (missing key or model ids) fails here, not on the first user request.
+  const aiConfig = buildAiConfig(env);
+  const aiProvider = aiConfig.enabled ? createAiModels(aiConfig) : null;
+  logger.info(
+    { ai: aiConfig.enabled },
+    aiConfig.enabled ? 'AI features enabled' : 'AI features disabled',
+  );
+  const { bot, services } = createBot({
+    token: env.BOT_TOKEN,
+    db,
+    env,
+    aiConfig,
+    aiProvider,
+    logger,
+  });
+  // Retention: forget expired AI conversations hourly.
+  const purge = setInterval(() => {
+    services.conversations
+      .purgeExpired()
+      .catch((err: unknown) => logger.warn({ err }, 'AI retention purge failed'));
+  }, 3_600_000);
+  purge.unref();
   const notifications = new NotificationProcessor(db, services.gateway, logger, {
     maxAttempts: env.NOTIFICATION_MAX_ATTEMPTS,
   });

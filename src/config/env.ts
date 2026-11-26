@@ -33,6 +33,16 @@ const baseSchema = z.object({
   AI_CONVERSATION_RETENTION_DAYS: int(30),
   AI_WEB_SEARCH_ENABLED: z.stringbool().default(false),
   AI_MAX_WEB_SEARCHES_PER_USER_PER_DAY: int(5),
+  /** JSON: { "<model-id>": { "inputPerMTok": 2.5, "outputPerMTok": 10, "cachedInputPerMTok": 1.25 } } (USD) */
+  AI_PRICING_JSON: z.string().optional(),
+  /** Used for models missing from AI_PRICING_JSON; deliberately conservative. */
+  AI_FALLBACK_INPUT_USD_PER_MTOK: z.coerce.number().nonnegative().default(2.5),
+  AI_FALLBACK_OUTPUT_USD_PER_MTOK: z.coerce.number().nonnegative().default(10),
+  AI_PENDING_ACTION_TTL_MINUTES: int(30),
+  AI_HISTORY_MESSAGES: int(12),
+  AI_SUMMARY_TRIGGER_MESSAGES: int(30),
+  /** Comma-separated Telegram user ids allowed to use operator commands such as /ai_kill. */
+  ADMIN_TELEGRAM_IDS: z.string().optional(),
 
   NOTIFICATION_POLL_INTERVAL_MS: int(5000),
   NOTIFICATION_MAX_ATTEMPTS: int(5),

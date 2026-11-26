@@ -53,6 +53,8 @@ export type WishlistItemInput = z.input<typeof wishlistItemSchema>;
 
 export interface WishlistView {
   ownerName: string;
+  /** Internal: lets services check the owner's AI consent. Never pass this to a model. */
+  ownerUserId: string;
   wishlist: WishlistRow | null;
   items: WishlistItemRow[];
 }
@@ -74,7 +76,7 @@ export class WishlistsService {
   async getMine(eventId: string, userId: string): Promise<WishlistView> {
     const participant = await this.requireParticipant(this.db, eventId, userId);
     const owner = await this.nameOf(participant.userId);
-    return this.load(participant.id, owner);
+    return this.load(participant.id, owner, participant.userId);
   }
 
   /** The wishlist of the person this giver was assigned, after the draw. */
@@ -89,7 +91,7 @@ export class WishlistsService {
       .select({ userId: participants.userId })
       .from(participants)
       .where(eq(participants.id, row.recipientId));
-    return this.load(row.recipientId, await this.nameOf(recipient!.userId));
+    return this.load(row.recipientId, await this.nameOf(recipient!.userId), recipient!.userId);
   }
 
   async updateTexts(input: {
@@ -232,7 +234,11 @@ export class WishlistsService {
     return row!;
   }
 
-  private async load(participantId: string, ownerName: string): Promise<WishlistView> {
+  private async load(
+    participantId: string,
+    ownerName: string,
+    ownerUserId: string,
+  ): Promise<WishlistView> {
     const [wishlist] = await this.db
       .select()
       .from(wishlists)
@@ -244,7 +250,7 @@ export class WishlistsService {
           .where(eq(wishlistItems.wishlistId, wishlist.id))
           .orderBy(asc(wishlistItems.createdAt))
       : [];
-    return { ownerName, wishlist: wishlist ?? null, items };
+    return { ownerName, ownerUserId, wishlist: wishlist ?? null, items };
   }
 
   private async nameOf(userId: string): Promise<string> {

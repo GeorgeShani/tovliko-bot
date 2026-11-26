@@ -29,6 +29,8 @@ export class PrivateSpaceService {
     private readonly gateway: ChatGateway,
     private readonly assignments: AssignmentsService,
     private readonly logger: Logger,
+    /** Whether to offer AI buttons in dashboards. */
+    private readonly showAi: () => boolean = () => false,
   ) {}
 
   /** Events the user takes part in that are still running, newest first. */
@@ -67,10 +69,31 @@ export class PrivateSpaceService {
         event: mine.event,
         recipientName: mine.recipientName,
         giftStatus: mine.giftStatus,
+        showAi: this.showAi(),
       });
     }
     const [event] = await this.db.select().from(events).where(eq(events.id, eventId));
     return renderPrivateDashboard({ event: event! });
+  }
+
+  /** Which event a topic belongs to, for routing AI messages written inside it. */
+  async eventForThread(
+    userId: string,
+    chatId: number,
+    threadId: number,
+  ): Promise<string | undefined> {
+    const [row] = await this.db
+      .select({ eventId: privateTopics.eventId })
+      .from(privateTopics)
+      .where(
+        and(
+          eq(privateTopics.userId, userId),
+          eq(privateTopics.telegramChatId, chatId),
+          eq(privateTopics.messageThreadId, threadId),
+          eq(privateTopics.status, 'ACTIVE'),
+        ),
+      );
+    return row?.eventId;
   }
 
   /**

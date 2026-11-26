@@ -18,6 +18,8 @@ export const PANEL_ACTIONS = [
   'edit',
   'people',
   'draw',
+  'toggle_ai',
+  'toggle_web',
   'back',
   'ef_name',
   'ef_budget',
@@ -72,7 +74,15 @@ function button(event: EventRow, text: string, action: PanelAction): ButtonView 
 }
 
 /** Organizer management panel (private chat). */
-export function renderPanel(event: EventRow, stats?: PanelStats): MessageView {
+/** What the bot can offer organizers for AI, given server-side configuration. */
+export interface PanelAiOptions {
+  /** AI is configured and switched on for the whole bot. */
+  available: boolean;
+  /** Web research is switched on for the whole bot. */
+  webAvailable: boolean;
+}
+
+export function renderPanel(event: EventRow, stats?: PanelStats, ai?: PanelAiOptions): MessageView {
   const text = [
     '⚙️ <b>Event settings</b>',
     '',
@@ -81,6 +91,14 @@ export function renderPanel(event: EventRow, stats?: PanelStats): MessageView {
       ? [
           `Participants: ${stats.participants}`,
           `Private chats connected: ${stats.privateChatReady}/${stats.participants}`,
+        ]
+      : []),
+    ...(ai?.available
+      ? [
+          `AI features: ${event.aiEnabled ? 'on' : 'off'}`,
+          ...(ai.webAvailable
+            ? [`Web research for gift ideas: ${event.aiWebSearchEnabled ? 'on' : 'off'}`]
+            : []),
         ]
       : []),
   ].join('\n');
@@ -97,6 +115,20 @@ export function renderPanel(event: EventRow, stats?: PanelStats): MessageView {
   }
   if (event.status !== 'DRAFT' && isActiveStatus(event.status)) {
     buttons.push([button(event, '👥 Participants', 'people')]);
+  }
+  if (ai?.available && isActiveStatus(event.status)) {
+    buttons.push([
+      button(event, event.aiEnabled ? '🤖 Turn AI off' : '🤖 Turn AI on', 'toggle_ai'),
+    ]);
+    if (ai.webAvailable && event.aiEnabled) {
+      buttons.push([
+        button(
+          event,
+          event.aiWebSearchEnabled ? '🔎 Turn web research off' : '🔎 Turn web research on',
+          'toggle_web',
+        ),
+      ]);
+    }
   }
   if (isEditableStatus(event.status)) {
     buttons.push([button(event, '✏️ Edit settings', 'edit')]);

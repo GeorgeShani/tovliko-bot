@@ -58,7 +58,7 @@ export function createTelegramGateway(api: Api): ChatGateway {
     async sendMessage(chatId, view, options) {
       try {
         const sent = await api.sendMessage(chatId, view.text, {
-          parse_mode: 'HTML',
+          ...(view.plain ? {} : { parse_mode: 'HTML' as const }),
           reply_markup: toKeyboard(view),
           link_preview_options: { is_disabled: true },
           ...(options?.threadId !== undefined ? { message_thread_id: options.threadId } : {}),
@@ -83,7 +83,7 @@ export function createTelegramGateway(api: Api): ChatGateway {
     async editMessage(chatId, messageId, view): Promise<EditResult> {
       try {
         await api.editMessageText(chatId, messageId, view.text, {
-          parse_mode: 'HTML',
+          ...(view.plain ? {} : { parse_mode: 'HTML' as const }),
           reply_markup: toKeyboard(view),
           link_preview_options: { is_disabled: true },
         });
@@ -98,7 +98,7 @@ export function createTelegramGateway(api: Api): ChatGateway {
         ) {
           return 'missing';
         }
-        throw err;
+        throw toGatewayError(err);
       }
     },
 

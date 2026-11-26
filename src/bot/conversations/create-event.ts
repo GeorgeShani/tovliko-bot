@@ -137,7 +137,10 @@ export function createEventWizard(services: Services) {
         await services.dashboards.refresh(event.id);
         return {
           ok: true as const,
-          panel: renderPanel(event, await services.participants.stats(event.id)),
+          panel: renderPanel(event, await services.participants.stats(event.id), {
+            available: services.ai.isEnabled(),
+            webAvailable: services.ai.webSearchAvailable,
+          }),
         };
       } catch (err) {
         if (err instanceof AppError) return { ok: false as const, error: err.message };

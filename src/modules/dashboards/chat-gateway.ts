@@ -12,6 +12,8 @@ export interface MessageView {
   /** HTML (Telegram parse mode); all user text must be escaped. */
   text: string;
   buttons: ButtonView[][];
+  /** Send as plain text (no HTML parsing): used for model-written text. */
+  plain?: boolean;
 }
 
 export type GatewayErrorKind = 'blocked' | 'rate_limited' | 'thread_missing' | 'other';

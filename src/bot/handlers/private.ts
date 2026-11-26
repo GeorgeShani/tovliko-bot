@@ -20,6 +20,7 @@ import type { BotContext } from '@/bot/context.js';
 import { CREATE_EVENT_CONVERSATION } from '@/bot/conversations/create-event.js';
 import { EDIT_EVENT_CONVERSATION, type EditableField } from '@/bot/conversations/edit-event.js';
 import { guarded } from '@/bot/handlers/errors.js';
+import { EVENT_AI_CONVERSATION } from '@/bot/conversations/ai-wizards.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -51,7 +52,10 @@ export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services
   async function panelView(eventId: string): Promise<MessageView> {
     const event = await services.events.getEvent(eventId);
     if (!event) throw new AppError('NOT_FOUND', 'Event not found.');
-    return renderPanel(event, await services.participants.stats(eventId));
+    return renderPanel(event, await services.participants.stats(eventId), {
+      available: services.ai.isEnabled(),
+      webAvailable: services.ai.webSearchAvailable,
+    });
   }
 
   priv.command(
@@ -73,6 +77,28 @@ export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services
           throw new AppError('CONFLICT', 'That group already has an active event.');
         }
         await ctx.conversation.enter(CREATE_EVENT_CONVERSATION, groupChatId, actor);
+        return;
+      }
+
+      const createAi = /^createai_(-?\d{1,20})$/.exec(payload);
+      if (createAi) {
+        if (!services.ai.isEnabled())
+          throw new AppError('INVALID_STATE', 'AI features are not available right now.');
+        const groupChatId = Number(createAi[1]);
+        const group = await services.groups.getByChatId(groupChatId);
+        if (!group?.isActive) throw new AppError('NOT_FOUND', 'I am not active in that group.');
+        if (!(await services.gateway.isChatAdmin(groupChatId, actor.telegramId))) {
+          throw new AppError('FORBIDDEN', 'Only administrators of that group can create events.');
+        }
+        if (await services.events.getActiveEventForGroup(group.id)) {
+          throw new AppError('CONFLICT', 'That group already has an active event.');
+        }
+        await ctx.conversation.enter(
+          EVENT_AI_CONVERSATION,
+          groupChatId,
+          actor,
+          ctx.dbUser?.languageCode === 'ka' ? 'ka' : 'en',
+        );
         return;
       }
 
@@ -159,6 +185,20 @@ export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services
         if (event.version !== version) throw new AppError('STALE', 'This panel is out of date.');
         await ctx.answerCallbackQuery();
         await ctx.conversation.enter(EDIT_EVENT_CONVERSATION, eventId, field, version, actor);
+        return;
+      }
+
+      if (action === 'toggle_ai' || action === 'toggle_web') {
+        const updated = await services.events.setAiOptions({
+          actor,
+          eventId: eventId!,
+          expectedVersion: version,
+          ...(action === 'toggle_ai'
+            ? { aiEnabled: !event.aiEnabled }
+            : { aiWebSearchEnabled: !event.aiWebSearchEnabled }),
+        });
+        await ctx.answerCallbackQuery({ text: 'Updated ✅' });
+        await show(await panelView(updated.id));
         return;
       }
 

@@ -23,7 +23,15 @@ async function startCreate(ctx: BotContext, services: Services): Promise<void> {
   }
   const link = `https://t.me/${services.botUsername()}?start=create_${chat.id}`;
   await ctx.reply('🎄 Great! Continue the setup in our private chat:', {
-    reply_markup: new InlineKeyboard().url('Set up Secret Santa', link),
+    reply_markup: services.ai.isEnabled()
+      ? new InlineKeyboard()
+          .url('Set up step by step', link)
+          .row()
+          .url(
+            '✨ Describe it to Tovliko',
+            `https://t.me/${services.botUsername()}?start=createai_${chat.id}`,
+          )
+      : new InlineKeyboard().url('Set up Secret Santa', link),
   });
 }
 

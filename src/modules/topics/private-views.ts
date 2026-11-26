@@ -22,9 +22,12 @@ export const PRIVATE_PATTERNS = {
   open: new RegExp(`^my:(${UUID})$`),
   reveal: new RegExp(`^rv:(${UUID})$`),
   recipientWishlist: new RegExp(`^rw:(${UUID})$`),
-  wishlist: new RegExp(`^wl:(${UUID}):(view|add|rmmenu|pref|restr|int)$`),
+  wishlist: new RegExp(`^wl:(${UUID}):(view|add|rmmenu|pref|restr|int|ai)$`),
   removeItem: new RegExp(`^wi:(${UUID}):rm$`),
   confirmDraw: new RegExp(`^dc:(${UUID}):(\\d{1,5})$`),
+  giftAdvisor: new RegExp(`^ga:(${UUID}):(new|more|cheap|creative|web)$`),
+  pendingAction: new RegExp(`^pa:(${UUID}):(ok|no)$`),
+  aiSettings: /^ai:(yes|no|on|off)$/,
 } as const;
 
 export const GIFT_STATUS_LABEL: Record<GiftStatus, string> = {
@@ -41,8 +44,9 @@ export function renderPrivateDashboard(input: {
   event: EventRow;
   recipientName?: string;
   giftStatus?: GiftStatus;
+  showAi?: boolean;
 }): MessageView {
-  const { event, recipientName, giftStatus } = input;
+  const { event, recipientName, giftStatus, showAi } = input;
   const lines = [
     '☃️ <b>Your Secret Santa Space</b>',
     '',
@@ -64,6 +68,7 @@ export function renderPrivateDashboard(input: {
   if (recipientName !== undefined) {
     buttons.push([{ text: '🎁 Reveal My Recipient', callbackData: `rv:${event.id}` }]);
     buttons.push([{ text: '📝 Recipient Wishlist', callbackData: `rw:${event.id}` }]);
+    if (showAi) buttons.push([{ text: '✨ AI Gift Advisor', callbackData: `ga:${event.id}:new` }]);
   }
   buttons.push([{ text: '🎁 My Wishlist', callbackData: `wl:${event.id}:view` }]);
   buttons.push([backToEvents]);
@@ -97,8 +102,9 @@ export function renderRevealCard(input: {
   event: EventRow;
   recipientName: string;
   wishlist: WishlistView | null;
+  showAi?: boolean;
 }): MessageView {
-  const { event, recipientName, wishlist } = input;
+  const { event, recipientName, wishlist, showAi } = input;
   const preview = wishlist?.items.slice(0, 5).map((i) => `- ${escapeHtml(i.title)}`) ?? [];
   const lines = [
     '🤫 <b>Your secret recipient is...</b>',
@@ -114,6 +120,7 @@ export function renderRevealCard(input: {
   return {
     text: lines.join('\n'),
     buttons: [
+      ...(showAi ? [[{ text: '✨ Get AI Gift Ideas', callbackData: `ga:${event.id}:new` }]] : []),
       [{ text: '📝 View Full Wishlist', callbackData: `rw:${event.id}` }],
       [{ text: '💬 Back to my space', callbackData: `my:${event.id}` }],
     ],
@@ -129,7 +136,7 @@ export function renderRecipientWishlist(eventId: string, view: WishlistView): Me
   };
 }
 
-export function renderMyWishlist(eventId: string, view: WishlistView): MessageView {
+export function renderMyWishlist(eventId: string, view: WishlistView, showAi = false): MessageView {
   const wl = (text: string, action: string): ButtonView => ({
     text,
     callbackData: `wl:${eventId}:${action}`,
@@ -139,6 +146,7 @@ export function renderMyWishlist(eventId: string, view: WishlistView): MessageVi
     buttons: [
       [wl('➕ Add item', 'add'), wl('🗑 Remove item', 'rmmenu')],
       [wl('✏️ Preferences', 'pref'), wl('🚫 Restrictions', 'restr')],
+      ...(showAi ? [[wl('✨ Build with AI', 'ai')]] : []),
       [wl('🏷 Interests', 'int')],
       [{ text: '⬅️ Back', callbackData: `my:${eventId}` }],
     ],

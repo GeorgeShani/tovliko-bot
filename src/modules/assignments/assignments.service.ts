@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, count, eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Database } from '@/database/client.js';
 import {
@@ -11,9 +11,19 @@ import {
 } from '@/database/schema/index.js';
 import { AppError } from '@/shared/errors.js';
 
+/** Cumulative counts: "purchased" includes gifts that were also delivered or received. */
+export interface GiftProgress {
+  participants: number;
+  notPurchased: number;
+  purchased: number;
+  delivered: number;
+  received: number;
+}
+
 export interface MyRecipient {
   event: EventRow;
   /** The recipient's participant id: only meaningful to the services that need it. */
+  assignmentId: string;
   recipientParticipantId: string;
   recipientName: string;
   giftStatus: GiftStatus;
@@ -36,6 +46,7 @@ export class AssignmentsService {
         event: events,
         recipientParticipantId: recipient.id,
         recipientName: users.firstName,
+        assignmentId: assignments.id,
         giftStatus: assignments.giftStatus,
       })
       .from(assignments)
@@ -47,6 +58,29 @@ export class AssignmentsService {
         and(eq(assignments.eventId, eventId), eq(giver.userId, userId), eq(giver.status, 'ACTIVE')),
       );
     return row;
+  }
+
+  /**
+   * Aggregate gift progress for an event. Counts only: no identities and no
+   * giver/recipient pairing, so it is safe to show organizers.
+   */
+  async giftProgress(eventId: string): Promise<GiftProgress> {
+    const rows = await this.db
+      .select({ status: assignments.giftStatus, n: count() })
+      .from(assignments)
+      .where(eq(assignments.eventId, eventId))
+      .groupBy(assignments.giftStatus);
+    const by = Object.fromEntries(rows.map((r) => [r.status, r.n])) as Partial<
+      Record<GiftStatus, number>
+    >;
+    const total = rows.reduce((sum, r) => sum + r.n, 0);
+    return {
+      participants: total,
+      notPurchased: by.NOT_PURCHASED ?? 0,
+      purchased: (by.PURCHASED ?? 0) + (by.DELIVERED ?? 0) + (by.RECEIVED ?? 0),
+      delivered: (by.DELIVERED ?? 0) + (by.RECEIVED ?? 0),
+      received: by.RECEIVED ?? 0,
+    };
   }
 
   /** Like findMyRecipient but throws a friendly error when there is nothing to reveal. */

@@ -22,7 +22,7 @@ async function mutate(
     try {
       await op();
       const view = await services.wishlists.getMine(eventId, userId);
-      return { ok: true as const, view: renderMyWishlist(eventId, view) };
+      return { ok: true as const, view: renderMyWishlist(eventId, view, services.ai.isEnabled()) };
     } catch (err) {
       if (err instanceof AppError) return { ok: false as const, error: err.message };
       throw err;

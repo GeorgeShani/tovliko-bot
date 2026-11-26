@@ -3381,22 +3381,22 @@ or a safe direct-chat fallback.
 
 ### Milestone 6 — AI Foundation
 
-- [ ] Install Vercel AI SDK.
-- [ ] Install OpenAI provider.
-- [ ] Configure OpenAI API credentials.
-- [ ] Configure model routing.
-- [ ] Implement centralized AI service.
-- [ ] Implement assistant profiles.
-- [ ] Implement system prompts.
-- [ ] Implement structured output schemas.
-- [ ] Implement authorized context builder.
-- [ ] Implement conversation persistence.
-- [ ] Implement AI tool registry.
-- [ ] Implement token usage tracking.
-- [ ] Implement spending limits.
-- [ ] Implement AI consent and opt-out.
-- [ ] Implement provider error handling.
-- [ ] Implement AI feature kill switch.
+- [x] Install Vercel AI SDK.
+- [x] Install OpenAI provider.
+- [x] Configure OpenAI API credentials.
+- [x] Configure model routing.
+- [x] Implement centralized AI service.
+- [x] Implement assistant profiles.
+- [x] Implement system prompts.
+- [x] Implement structured output schemas.
+- [x] Implement authorized context builder.
+- [x] Implement conversation persistence.
+- [x] Implement AI tool registry.
+- [x] Implement token usage tracking.
+- [x] Implement spending limits.
+- [ ] Implement AI consent and opt-out. (implemented and tested with mock models; not yet tried in Telegram)
+- [x] Implement provider error handling.
+- [x] Implement AI feature kill switch.
 
 Exit criteria:
 
@@ -3405,17 +3405,17 @@ using the Vercel AI SDK.
 
 ### Milestone 7 — AI Gift Advisor
 
-- [ ] Implement gift advisor profile.
-- [ ] Implement authorized recipient preference retrieval.
-- [ ] Implement structured gift recommendations.
-- [ ] Implement budget validation.
-- [ ] Implement recommendation rendering.
-- [ ] Implement recommendation regeneration.
-- [ ] Implement cheaper alternative suggestions.
-- [ ] Implement recommendation history.
-- [ ] Implement optional web research.
-- [ ] Implement source attribution.
-- [ ] Write AI gift recommendation evaluations.
+- [x] Implement gift advisor profile.
+- [x] Implement authorized recipient preference retrieval.
+- [x] Implement structured gift recommendations.
+- [x] Implement budget validation.
+- [x] Implement recommendation rendering.
+- [x] Implement recommendation regeneration.
+- [x] Implement cheaper alternative suggestions.
+- [x] Implement recommendation history.
+- [ ] Implement optional web research. (implemented against mocks; OpenAI's web search tool not yet exercised live)
+- [ ] Implement source attribution. (same: needs a live web-search run)
+- [x] Write AI gift recommendation evaluations. (14 mocked scenarios; no live-model harness yet)
 
 Exit criteria:
 
@@ -3424,19 +3424,19 @@ gift recommendations without exposing identities.
 
 ### Milestone 8 — Conversational AI
 
-- [ ] Implement general assistant.
-- [ ] Implement event-aware conversation routing.
-- [ ] Implement read-only participant tools.
-- [ ] Implement read-only organizer tools.
-- [ ] Implement AI response streaming.
-- [ ] Implement conversation summaries.
-- [ ] Implement context isolation.
-- [ ] Implement AI-assisted wishlist creation.
-- [ ] Implement AI-assisted event configuration.
-- [ ] Implement pending action confirmation.
-- [ ] Implement AI-assisted gift status updates.
-- [ ] Implement conversation reset.
-- [ ] Write authorization and prompt injection tests.
+- [x] Implement general assistant.
+- [ ] Implement event-aware conversation routing. (implemented and tested with mock models; not yet tried in Telegram)
+- [x] Implement read-only participant tools.
+- [x] Implement read-only organizer tools.
+- [ ] Implement AI response streaming. (writer unit-tested; not yet tried against Telegram or a real model)
+- [x] Implement conversation summaries.
+- [x] Implement context isolation.
+- [ ] Implement AI-assisted wishlist creation. (implemented and tested with mock models; not yet tried in Telegram)
+- [ ] Implement AI-assisted event configuration. (implemented and tested with mock models; not yet tried in Telegram)
+- [x] Implement pending action confirmation.
+- [x] Implement AI-assisted gift status updates.
+- [ ] Implement conversation reset. (implemented and tested with mock models; not yet tried in Telegram)
+- [x] Write authorization and prompt injection tests.
 
 Exit criteria:
 

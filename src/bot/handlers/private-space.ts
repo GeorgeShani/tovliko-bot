@@ -21,6 +21,7 @@ import {
   type WishlistTextField,
 } from '@/bot/conversations/wishlist.js';
 import { guarded } from '@/bot/handlers/errors.js';
+import { WISHLIST_AI_CONVERSATION } from '@/bot/conversations/ai-wizards.js';
 
 const WISHLIST_TEXT_ACTIONS: Record<string, WishlistTextField> = {
   pref: 'pref',
@@ -40,6 +41,8 @@ export function registerPrivateSpace(bot: Bot<BotContext>, services: Services, l
     return { userId: ctx.dbUser.id, telegramId: ctx.dbUser.telegramId };
   }
 
+  const localeOf = (ctx: BotContext): 'en' | 'ka' =>
+    ctx.dbUser?.languageCode === 'ka' ? 'ka' : 'en';
   const reply = (ctx: BotContext, view: MessageView) =>
     ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: toKeyboard(view) });
 
@@ -60,7 +63,12 @@ export function registerPrivateSpace(bot: Bot<BotContext>, services: Services, l
     await services.privateSpace.sendToSpace(
       eventId,
       actor.userId,
-      renderRevealCard({ event: mine.event, recipientName: mine.recipientName, wishlist }),
+      renderRevealCard({
+        event: mine.event,
+        recipientName: mine.recipientName,
+        wishlist,
+        showAi: services.ai.isEnabled(),
+      }),
     );
   }
 
@@ -73,7 +81,7 @@ export function registerPrivateSpace(bot: Bot<BotContext>, services: Services, l
       if (kind === 'rv') await sendReveal(actorOf(ctx), only.eventId);
       else {
         const wl = await services.wishlists.getMine(only.eventId, actorOf(ctx).userId);
-        await reply(ctx, renderMyWishlist(only.eventId, wl));
+        await reply(ctx, renderMyWishlist(only.eventId, wl, services.ai.isEnabled()));
       }
       return;
     }
@@ -144,10 +152,12 @@ export function registerPrivateSpace(bot: Bot<BotContext>, services: Services, l
       await ctx.answerCallbackQuery();
       if (action === 'view') {
         const view = await services.wishlists.getMine(eventId!, actor.userId);
-        await editInPlace(ctx, renderMyWishlist(eventId!, view));
+        await editInPlace(ctx, renderMyWishlist(eventId!, view, services.ai.isEnabled()));
       } else if (action === 'rmmenu') {
         const view = await services.wishlists.getMine(eventId!, actor.userId);
         await editInPlace(ctx, renderRemoveItemMenu(eventId!, view));
+      } else if (action === 'ai') {
+        await ctx.conversation.enter(WISHLIST_AI_CONVERSATION, eventId, actor, localeOf(ctx));
       } else if (action === 'add') {
         await ctx.conversation.enter(WISHLIST_ADD_CONVERSATION, eventId, actor);
       } else {
