@@ -28,6 +28,14 @@ Everything comes from environment variables (see `.env.example`): model ids per 
 monthly limits, retention, and a price table (`AI_PRICING_JSON`) used for cost _estimates_. Provider
 billing remains authoritative. Misconfiguration (missing key or model id) fails at startup.
 
+**Routing and cost** (`src/ai/routing.ts`): general chat defaults to the capable model, but short,
+simple questions (no gift/planning/change hints, at most one question) go to the economical
+`AI_STRUCTURED_MODEL` when `AI_ECONOMY_ROUTING=true`. Organizer conversations are never
+downgraded. Gift recommendations stay on `AI_GIFT_MODEL`; summaries, extraction and messaging
+help use the economical model. "More ideas" drops anything the giver has already seen, and web
+research (`gift-advisor/research.ts`) targets the local market (Georgian shops for GEL/Georgian)
+while sending only coarse interests, never free-text wishlist content.
+
 ## Profiles (`src/ai/profiles.ts`)
 
 | Profile      | Purpose                           | Model tier | Tools                         |

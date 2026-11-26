@@ -1,10 +1,12 @@
 import { eq, sql } from 'drizzle-orm';
 import type { Database } from '@/database/client.js';
 import { groups, type GroupRow } from '@/database/schema/index.js';
+import type { Locale } from '@/i18n/index.js';
 
 export interface GroupDefaults {
   timezone: string;
   currency: string;
+  locale?: Locale;
 }
 
 export class GroupsService {
@@ -14,7 +16,8 @@ export class GroupsService {
   ) {}
 
   /** Register (or reactivate) a group when the bot is added to it. */
-  async register(chatId: number, title: string): Promise<GroupRow> {
+  /** `locale` only applies to a newly seen group (e.g. the language of whoever added the bot). */
+  async register(chatId: number, title: string, locale?: Locale): Promise<GroupRow> {
     const [row] = await this.db
       .insert(groups)
       .values({
@@ -22,6 +25,7 @@ export class GroupsService {
         title,
         timezone: this.defaults.timezone,
         defaultCurrency: this.defaults.currency,
+        locale: locale ?? this.defaults.locale ?? 'en',
       })
       .onConflictDoUpdate({
         target: groups.telegramChatId,
@@ -37,6 +41,16 @@ export class GroupsService {
       .update(groups)
       .set({ isActive: false, updatedAt: sql`now()` })
       .where(eq(groups.telegramChatId, chatId));
+  }
+
+  /** Language for the group's dashboard and announcements. */
+  async setLocale(chatId: number, locale: Locale): Promise<GroupRow | undefined> {
+    const [row] = await this.db
+      .update(groups)
+      .set({ locale, updatedAt: sql`now()` })
+      .where(eq(groups.telegramChatId, chatId))
+      .returning();
+    return row;
   }
 
   async getByChatId(chatId: number): Promise<GroupRow | undefined> {

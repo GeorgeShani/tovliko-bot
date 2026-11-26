@@ -32,6 +32,8 @@ export const users = pgTable('users', {
   firstName: text('first_name').notNull(),
   lastName: text('last_name'),
   languageCode: text('language_code').notNull().default('en'),
+  /** Explicit language choice (/language); overrides the Telegram client language. */
+  locale: text('locale'),
   privateChatId: bigint('private_chat_id', { mode: 'number' }),
   privateChatReady: boolean('private_chat_ready').notNull().default(false),
   aiEnabled: boolean('ai_enabled').notNull().default(true),
@@ -46,6 +48,8 @@ export const groups = pgTable('groups', {
   title: text('title').notNull(),
   timezone: text('timezone').notNull().default('Asia/Tbilisi'),
   defaultCurrency: text('default_currency').notNull().default('GEL'),
+  /** Language for group posts (dashboard, announcements). */
+  locale: text('locale').notNull().default('en'),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -88,6 +92,13 @@ export const events = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     completedAt: timestamp('completed_at', { withTimezone: true }),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    /** Repeat every year: next year's draft is prepared automatically. */
+    recurring: boolean('recurring').notNull().default(false),
+    /** Last year's edition of this exchange (recurring events). */
+    previousEventId: uuid('previous_event_id'),
+    /** Nobody gets the same person they had in the previous edition. */
+    excludePreviousRecipients: boolean('exclude_previous_recipients').notNull().default(true),
   },
   (t) => [
     check('events_budget_non_negative', sql`${t.budgetMinMinor} >= 0`),
@@ -98,6 +109,13 @@ export const events = pgTable(
       sql`${t.maxParticipants} is null or ${t.maxParticipants} >= ${t.minParticipants}`,
     ),
     // At most one non-final event per group.
+    foreignKey({
+      name: 'events_previous_event_fk',
+      columns: [t.previousEventId],
+      foreignColumns: [t.id],
+    }).onDelete('set null'),
+    // An edition has at most one successor.
+    uniqueIndex('events_previous_event_unique').on(t.previousEventId),
     uniqueIndex('events_one_active_per_group')
       .on(t.groupId)
       .where(sql`${t.status} not in ('COMPLETED', 'CANCELLED', 'ARCHIVED')`),
@@ -231,6 +249,7 @@ export const NOTIFICATION_TYPES = [
   'GIFT_RECEIPT_CONFIRMATION',
   'EVENT_COMPLETED',
   'ANONYMOUS_REPORT',
+  'NEXT_EDITION_READY',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 export const notificationType = pgEnum('notification_type', NOTIFICATION_TYPES);
@@ -578,3 +597,35 @@ export const anonymousReports = pgTable(
 );
 
 export type AnonymousMessageRow = typeof anonymousMessages.$inferSelect;
+
+/**
+ * Organizer-defined draw restrictions (PLAN.md §15, §38): `giver` never draws
+ * `excludedRecipient`. Couples are stored as two rows. Both sides must be
+ * participants of the same event.
+ */
+export const exclusions = pgTable(
+  'exclusions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    giverId: uuid('giver_id').notNull(),
+    excludedRecipientId: uuid('excluded_recipient_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('exclusions_unique').on(t.eventId, t.giverId, t.excludedRecipientId),
+    check('exclusions_no_self', sql`${t.giverId} <> ${t.excludedRecipientId}`),
+    foreignKey({
+      name: 'exclusions_giver_fk',
+      columns: [t.eventId, t.giverId],
+      foreignColumns: [participants.eventId, participants.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'exclusions_recipient_fk',
+      columns: [t.eventId, t.excludedRecipientId],
+      foreignColumns: [participants.eventId, participants.id],
+    }).onDelete('cascade'),
+  ],
+);

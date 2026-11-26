@@ -8,8 +8,9 @@ import { renderSendPreview } from '@/modules/messaging/messaging-views.js';
 import { escapeHtml } from '@/shared/html.js';
 import type { Services } from '@/services.js';
 import type { BotConversation, ConvContext } from '@/bot/context.js';
-import { ask, parsers } from '@/bot/conversations/ask.js';
-import { attempt, replyFailure } from '@/bot/conversations/ai-wizards.js';
+import { ask, parsersFor } from '@/bot/conversations/ask.js';
+import { attempt, replyFailure, type Failure } from '@/bot/conversations/ai-wizards.js';
+import { t, type Locale } from '@/i18n/index.js';
 
 export const ANON_COMPOSE_CONVERSATION = 'anonCompose';
 
@@ -25,16 +26,20 @@ export function anonComposeWizard(services: Services) {
     eventId: string,
     direction: AnonymousDirection,
     actor: Actor,
-    locale: 'en' | 'ka',
+    locale: Locale,
     sender: SenderProfile,
   ): Promise<void> {
-    const eligible = await attempt(conversation, async () => {
+    const a = t(locale).anon;
+    const text_ = parsersFor(locale).text;
+    const tryIt = <T extends object>(run: () => Promise<T>) => attempt(conversation, run, locale);
+    const fail = (f: Failure) => replyFailure(ctx, f, locale);
+    const eligible = await tryIt(async () => {
       await services.anonymous.resolve({ actor, eventId, direction });
       return { ai: services.ai.isEnabled() };
     });
-    if (!eligible.ok) return replyFailure(ctx, eligible);
+    if (!eligible.ok) return fail(eligible);
     const aiOn = eligible.ai;
-    const to = direction === 'TO_RECIPIENT' ? 'your recipient' : 'your Secret Santa';
+    const to = direction === 'TO_RECIPIENT' ? a.toRecipient : a.toSanta;
 
     // ---- 1. get a first draft --------------------------------------------------------
     let draft = '';
@@ -44,13 +49,13 @@ export function anonComposeWizard(services: Services) {
 
     while (!draft) {
       await ctx.reply(
-        `💬 What would you like to say to ${to}? Just send it as a message (max ${MAX_MESSAGE_LENGTH} characters).${aiOn ? '\n\nOr let me help:' : ''}\n\n/cancel to stop.`,
+        a.askWhat(to, MAX_MESSAGE_LENGTH, aiOn),
         aiOn
           ? {
               reply_markup: new InlineKeyboard()
-                .text('✨ Help me write it', 'ac:ai')
+                .text(a.helpWrite, 'ac:ai')
                 .row()
-                .text('💡 Suggest questions', 'ac:q'),
+                .text(a.suggestQuestions, 'ac:q'),
             }
           : {},
       );
@@ -59,24 +64,19 @@ export function anonComposeWizard(services: Services) {
         await next.answerCallbackQuery().catch(() => undefined);
         const data = next.callbackQuery.data;
         if (data === 'ac:ai' && aiOn) {
-          intent = (await ask(
-            conversation,
-            ctx,
-            'What would you like to say or find out? (e.g. "ask what music they like without making it obvious who I am")',
-            parsers.text(500),
-          ))!;
-          const res = await attempt(conversation, () =>
+          intent = (await ask(conversation, ctx, a.askIntent, text_(500), { locale }))!;
+          const res = await tryIt(() =>
             services.messagingAssistant.draft({ actor, eventId, direction, intent, locale }),
           );
           if (!res.ok) {
-            await replyFailure(ctx, res);
+            await fail(res);
             continue;
           }
           draft = res.message;
           aiRisks = res.identityRisks;
           aiDrafted = true;
         } else if (data === 'ac:q' && aiOn) {
-          const res = await attempt(conversation, async () => ({
+          const res = await tryIt(async () => ({
             questions: await services.messagingAssistant.suggestQuestions({
               actor,
               eventId,
@@ -85,13 +85,13 @@ export function anonComposeWizard(services: Services) {
             }),
           }));
           if (!res.ok) {
-            await replyFailure(ctx, res);
+            await fail(res);
             continue;
           }
           const keyboard = new InlineKeyboard();
           res.questions.forEach((_, i) => keyboard.text(`${i + 1}`, `ac:q${i}`));
           await ctx.reply(
-            `💡 Some ideas:\n\n${res.questions.map((q, i) => `${i + 1}. ${escapeHtml(q)}`).join('\n')}\n\nPick one:`,
+            a.ideas(res.questions.map((q, i) => `${i + 1}. ${escapeHtml(q)}`).join('\n')),
             { parse_mode: 'HTML', reply_markup: keyboard },
           );
           const pick = await conversation.waitForCallbackQuery(/^ac:q\d$/);
@@ -102,13 +102,11 @@ export function anonComposeWizard(services: Services) {
       } else {
         const text = next.message!.text.trim();
         if (text.startsWith('/')) {
-          await ctx.reply('Please write your message, or send /cancel to stop.');
+          await ctx.reply(a.writeOrCancel);
           continue;
         }
         if (text.length > MAX_MESSAGE_LENGTH) {
-          await ctx.reply(
-            `That's a bit long — please keep it under ${MAX_MESSAGE_LENGTH} characters.`,
-          );
+          await ctx.reply(a.tooLong(MAX_MESSAGE_LENGTH));
           continue;
         }
         draft = text;
@@ -124,6 +122,7 @@ export function anonComposeWizard(services: Services) {
         aiRisks,
         aiAvailable: aiOn,
         aiDrafted,
+        locale,
       });
       await ctx.reply(preview.text, { parse_mode: 'HTML', reply_markup: toKeyboard(preview) });
       const choice = await conversation.waitForCallbackQuery(
@@ -133,11 +132,11 @@ export function anonComposeWizard(services: Services) {
       const action = choice.callbackQuery.data.slice(3);
 
       if (action === 'no') {
-        await ctx.reply('Cancelled. Nothing was sent.');
+        await ctx.reply(a.nothingSent);
         return;
       }
       if (action === 'send') {
-        const res = await attempt(conversation, () =>
+        const res = await tryIt(() =>
           services.anonymous.send({
             actor,
             eventId,
@@ -146,26 +145,19 @@ export function anonComposeWizard(services: Services) {
             aiAssisted: aiDrafted,
           }),
         );
-        if (!res.ok) return replyFailure(ctx, res);
-        await ctx.reply(
-          res.delivered
-            ? '📨 Sent anonymously! 🤫'
-            : "📨 Saved. I'll deliver it as soon as they open their private chat with me.",
-        );
+        if (!res.ok) return fail(res);
+        await ctx.reply(res.delivered ? a.sent : a.saved);
         return;
       }
       if (action === 'edit') {
-        draft = (await ask(
-          conversation,
-          ctx,
-          'Send the new version:',
-          parsers.text(MAX_MESSAGE_LENGTH),
-        ))!;
+        draft = (await ask(conversation, ctx, a.newVersion, text_(MAX_MESSAGE_LENGTH), {
+          locale,
+        }))!;
         aiRisks = [];
         continue;
       }
       if (action === 'again') {
-        const res = await attempt(conversation, () =>
+        const res = await tryIt(() =>
           services.messagingAssistant.draft({
             actor,
             eventId,
@@ -175,7 +167,7 @@ export function anonComposeWizard(services: Services) {
             avoid: draft,
           }),
         );
-        if (!res.ok) await replyFailure(ctx, res);
+        if (!res.ok) await fail(res);
         else {
           draft = res.message;
           aiRisks = res.identityRisks;
@@ -183,7 +175,7 @@ export function anonComposeWizard(services: Services) {
         continue;
       }
       if (action === 'chk') {
-        const res = await attempt(conversation, async () => ({
+        const res = await tryIt(async () => ({
           risks: await services.messagingAssistant.checkHints({
             actor,
             eventId,
@@ -192,20 +184,19 @@ export function anonComposeWizard(services: Services) {
             locale,
           }),
         }));
-        if (!res.ok) await replyFailure(ctx, res);
+        if (!res.ok) await fail(res);
         else {
           aiRisks = res.risks;
-          if (res.risks.length === 0)
-            await ctx.reply('🔍 I found no obvious hints. (This is never a guarantee.)');
+          if (res.risks.length === 0) await ctx.reply(a.noHints);
         }
         continue;
       }
       // Translation only on the sender's explicit request.
       const target = action === 'tr_ka' ? 'ka' : 'en';
-      const res = await attempt(conversation, async () => ({
+      const res = await tryIt(async () => ({
         text: await services.messagingAssistant.translate({ actor, eventId, text: draft, target }),
       }));
-      if (!res.ok) await replyFailure(ctx, res);
+      if (!res.ok) await fail(res);
       else draft = res.text.slice(0, MAX_MESSAGE_LENGTH);
     }
   };

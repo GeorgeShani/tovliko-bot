@@ -17,6 +17,7 @@ import {
 import { GatewayError } from '@/modules/dashboards/chat-gateway.js';
 import type { Actor } from '@/modules/events/events.service.js';
 import { renderIncomingMessage } from '@/modules/messaging/messaging-views.js';
+import { resolveLocale } from '@/i18n/index.js';
 import { enqueueNotifications } from '@/modules/notifications/outbox.js';
 import type { PrivateSpaceService } from '@/modules/topics/private-space.service.js';
 import { AppError } from '@/shared/errors.js';
@@ -354,7 +355,12 @@ export class AnonymousMessagesService {
     recipientUserId: string,
   ): Promise<boolean> {
     try {
-      await this.privateSpace.sendToSpace(eventId, recipientUserId, renderIncomingMessage(message));
+      const [recipient] = await this.db.select().from(users).where(eq(users.id, recipientUserId));
+      await this.privateSpace.sendToSpace(
+        eventId,
+        recipientUserId,
+        renderIncomingMessage(message, { locale: resolveLocale(recipient) }),
+      );
     } catch (err) {
       if (err instanceof GatewayError && err.kind === 'blocked') {
         await this.db

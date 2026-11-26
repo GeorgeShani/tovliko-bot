@@ -3489,16 +3489,16 @@ Santa events with AI-enhanced functionality.
 
 ### Milestone 11 — Advanced Functionality
 
-- [ ] Implement participant exclusions.
-- [ ] Implement randomized bipartite matching.
-- [ ] Complete Georgian localization.
-- [ ] Implement previous-year exclusions.
-- [ ] Implement recurring annual events.
-- [ ] Implement event archiving.
-- [ ] Improve AI gift research.
-- [ ] Expand AI evaluation datasets.
-- [ ] Optimize AI model routing.
-- [ ] Optimize operational costs.
+- [x] Implement participant exclusions.
+- [x] Implement randomized bipartite matching.
+- [x] Complete Georgian localization.
+- [x] Implement previous-year exclusions.
+- [x] Implement recurring annual events.
+- [x] Implement event archiving.
+- [x] Improve AI gift research.
+- [x] Expand AI evaluation datasets.
+- [x] Optimize AI model routing.
+- [x] Optimize operational costs.
 
 Exit criteria:
 

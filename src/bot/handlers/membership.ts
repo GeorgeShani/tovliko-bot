@@ -1,22 +1,8 @@
 import { InlineKeyboard, type Bot } from 'grammy';
+import { isLocale, t } from '@/i18n/index.js';
 import type { Logger } from '@/shared/logger.js';
 import type { Services } from '@/services.js';
 import type { BotContext } from '@/bot/context.js';
-
-export const INTRO_TEXT = [
-  "☃️ Hi! I'm <b>Tovliko</b>.",
-  '',
-  "I'm here to make your Secret Santa a little more magical.",
-  '',
-  "Create an event, invite your friends, and I'll take care of the secrets.",
-].join('\n');
-
-export const HOW_IT_WORKS_TEXT = [
-  '1. A group admin creates an event with /create.',
-  '2. Friends join; nobody is added without clicking Join.',
-  '3. The organizer draws names — I tell each person their recipient privately.',
-  '4. Nobody, not even the organizer, sees who has whom.',
-].join('\n');
 
 /** Detect the bot being added to / removed from chats (PLAN.md §9). */
 export function registerMembership(bot: Bot<BotContext>, services: Services, logger: Logger) {
@@ -41,16 +27,18 @@ export function registerMembership(bot: Bot<BotContext>, services: Services, log
       return;
     }
     if (status === 'member' || status === 'administrator') {
-      await services.groups.register(chat.id, chat.title);
+      // A new group starts in the language of whoever added the bot.
+      const group = await services.groups.register(chat.id, chat.title, ctx.locale);
       if (wasPresent) return; // e.g. promoted to admin; no second introduction
       logger.info({ chatId: chat.id }, 'Added to group');
+      const m = t(isLocale(group.locale) ? group.locale : ctx.locale).group;
       await ctx.api
-        .sendMessage(chat.id, INTRO_TEXT, {
+        .sendMessage(chat.id, m.intro, {
           parse_mode: 'HTML',
           reply_markup: new InlineKeyboard()
-            .text('🎄 Create Secret Santa', 'grp:create')
+            .text(m.createButton, 'grp:create')
             .row()
-            .text('❓ How It Works', 'grp:how'),
+            .text(m.howButton, 'grp:how'),
         })
         .catch((err: unknown) =>
           logger.warn({ err, chatId: chat.id }, 'Could not send introduction'),

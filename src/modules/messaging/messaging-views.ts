@@ -1,4 +1,5 @@
 import type { AnonymousDirection, AnonymousMessageRow } from '@/database/schema/index.js';
+import { t, translateError, type Locale } from '@/i18n/index.js';
 import type { ButtonView, MessageView } from '@/modules/dashboards/chat-gateway.js';
 import type { DisclosureCheck } from '@/modules/messaging/disclosure.js';
 import { escapeHtml } from '@/shared/html.js';
@@ -21,12 +22,10 @@ export const directionFromStart = (kind: 'to' | 'from'): AnonymousDirection =>
 /** A received message, recreated by the bot: no sender name, username or id. */
 export function renderIncomingMessage(
   message: Pick<AnonymousMessageRow, 'id' | 'direction' | 'content'>,
-  options: { blocked?: boolean } = {},
+  options: { blocked?: boolean; locale?: Locale } = {},
 ): MessageView {
-  const header =
-    message.direction === 'TO_RECIPIENT'
-      ? '🤫 <b>A message from your Secret Santa</b>'
-      : '💬 <b>A reply from your recipient</b>';
+  const a = t(options.locale ?? 'en').anon;
+  const header = message.direction === 'TO_RECIPIENT' ? a.fromSanta : a.fromRecipient;
   const b = (text: string, action: string): ButtonView => ({
     text,
     callbackData: `am:${message.id}:${action}`,
@@ -34,36 +33,33 @@ export function renderIncomingMessage(
   return {
     text: `${header}\n\n${escapeHtml(message.content)}`,
     buttons: [
-      [b('↩️ Reply anonymously', 'reply'), b('🌐 Translate', 'tr')],
-      [b('🚩 Report', 'rp'), options.blocked ? b('✅ Unblock', 'ub') : b('🚫 Block', 'bl')],
+      [b(a.reply, 'reply'), b(a.translate, 'tr')],
+      [b(a.report, 'rp'), options.blocked ? b(a.unblock, 'ub') : b(a.block, 'bl')],
     ],
   };
 }
 
-export function renderReportConfirm(messageId: string): MessageView {
+export function renderReportConfirm(messageId: string, locale: Locale = 'en'): MessageView {
+  const a = t(locale).anon;
   return {
-    text: '🚩 Report this message? The organizer is told a message was reported (not who sent it), and you will not receive more messages from this person.',
+    text: a.reportConfirm,
     buttons: [
       [
-        { text: '🚩 Yes, report', callbackData: `am:${messageId}:rpy` },
-        { text: 'Keep it', callbackData: `am:${messageId}:keep` },
+        { text: a.reportYes, callbackData: `am:${messageId}:rpy` },
+        { text: a.keep, callbackData: `am:${messageId}:keep` },
       ],
     ],
   };
 }
 
-export function renderMessagingMenu(eventId: string): MessageView {
+export function renderMessagingMenu(eventId: string, locale: Locale = 'en'): MessageView {
+  const m = t(locale);
   return {
-    text: [
-      '💬 <b>Anonymous messages</b>',
-      '',
-      'Ask your recipient something without revealing who you are, or write to your own Secret Santa.',
-      'Messages are relayed by me; names and usernames are never shown.',
-    ].join('\n'),
+    text: [m.anon.menuTitle, '', m.anon.menuBody].join('\n'),
     buttons: [
-      [{ text: '🎁 Ask my recipient', callbackData: `an:${eventId}:to` }],
-      [{ text: '🎅 Message my Secret Santa', callbackData: `an:${eventId}:from` }],
-      [{ text: '⬅️ Back', callbackData: `my:${eventId}` }],
+      [{ text: m.anon.askRecipient, callbackData: `an:${eventId}:to` }],
+      [{ text: m.anon.messageSanta, callbackData: `an:${eventId}:from` }],
+      [{ text: m.common.back, callbackData: `my:${eventId}` }],
     ],
   };
 }
@@ -76,37 +72,35 @@ export function renderSendPreview(input: {
   aiRisks?: string[];
   aiAvailable: boolean;
   aiDrafted: boolean;
+  locale?: Locale;
 }): MessageView {
-  const to = input.direction === 'TO_RECIPIENT' ? 'your recipient' : 'your Secret Santa';
-  const risks = [...input.check.warnings, ...(input.aiRisks ?? [])];
-  const lines = [`📨 <b>Message to ${to}</b>`, '', escapeHtml(input.draft)];
+  const m = t(input.locale ?? 'en');
+  const a = m.anon;
+  const to = input.direction === 'TO_RECIPIENT' ? a.toRecipient : a.toSanta;
+  const locale = input.locale ?? 'en';
+  const risks = [
+    ...input.check.warnings.map((w) => translateError(w, locale)),
+    ...(input.aiRisks ?? []),
+  ];
+  const lines = [a.previewTitle(to), '', escapeHtml(input.draft)];
   if (risks.length > 0) {
-    lines.push(
-      '',
-      '⚠️ <b>This might give you away:</b>',
-      ...risks.map((r) => `• ${escapeHtml(r)}`),
-    );
+    lines.push('', a.mightGiveAway, ...risks.map((r) => `• ${escapeHtml(r)}`));
   }
-  lines.push('', '<i>Warnings are hints only; anonymity cannot be fully guaranteed.</i>');
+  lines.push('', a.hintsOnly);
   const buttons: ButtonView[][] = [
-    [
-      {
-        text: input.check.severe ? '⚠️ Send anyway' : '📨 Send Anonymously',
-        callbackData: 'ac:send',
-      },
-    ],
-    [{ text: '✏️ Edit', callbackData: 'ac:edit' }],
+    [{ text: input.check.severe ? a.sendAnyway : a.send, callbackData: 'ac:send' }],
+    [{ text: a.edit, callbackData: 'ac:edit' }],
   ];
   if (input.aiAvailable) {
     buttons.push([
-      ...(input.aiDrafted ? [{ text: '🔄 Another Suggestion', callbackData: 'ac:again' }] : []),
-      { text: '🔍 Check for hints', callbackData: 'ac:chk' },
+      ...(input.aiDrafted ? [{ text: a.again, callbackData: 'ac:again' }] : []),
+      { text: a.check, callbackData: 'ac:chk' },
     ]);
     buttons.push([
       { text: '🌐 → English', callbackData: 'ac:tr_en' },
       { text: '🌐 → ქართული', callbackData: 'ac:tr_ka' },
     ]);
   }
-  buttons.push([{ text: '❌ Cancel', callbackData: 'ac:no' }]);
+  buttons.push([{ text: m.common.cancel, callbackData: 'ac:no' }]);
   return { text: lines.join('\n'), buttons };
 }

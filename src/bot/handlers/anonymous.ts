@@ -11,6 +11,7 @@ import {
   renderReportConfirm,
 } from '@/modules/messaging/messaging-views.js';
 import { AppError } from '@/shared/errors.js';
+import { t, translateError, type Locale } from '@/i18n/index.js';
 import { escapeHtml } from '@/shared/html.js';
 import type { Logger } from '@/shared/logger.js';
 import type { Services } from '@/services.js';
@@ -31,8 +32,7 @@ export function registerAnonymousMessaging(
     if (!ctx.dbUser) throw new AppError('FORBIDDEN', 'I could not identify you.');
     return { userId: ctx.dbUser.id, telegramId: ctx.dbUser.telegramId };
   };
-  const localeOf = (ctx: BotContext): 'en' | 'ka' =>
-    ctx.dbUser?.languageCode === 'ka' ? 'ka' : 'en';
+  const localeOf = (ctx: BotContext): Locale => ctx.locale;
   const sender = (ctx: BotContext) => ({
     firstName: ctx.dbUser!.firstName,
     lastName: ctx.dbUser!.lastName,
@@ -70,13 +70,13 @@ export function registerAnonymousMessaging(
       const drawn = [];
       for (const e of events) if (e.status === 'DRAW_COMPLETED') drawn.push(e);
       if (drawn.length === 0) {
-        await ctx.reply('☃️ Anonymous messages open up once the names are drawn.');
+        await ctx.reply(t(ctx.locale).anon.afterDraw);
         return;
       }
       if (drawn.length === 1)
-        return void (await reply(ctx, renderMessagingMenu(drawn[0]!.eventId)));
+        return void (await reply(ctx, renderMessagingMenu(drawn[0]!.eventId, ctx.locale)));
       await reply(ctx, {
-        text: '💬 <b>Which event?</b>',
+        text: t(ctx.locale).anon.whichEvent,
         buttons: drawn.map((e) => [
           { text: `🎄 ${e.name.slice(0, 40)}`, callbackData: `an:${e.eventId}:menu` },
         ]),
@@ -89,7 +89,9 @@ export function registerAnonymousMessaging(
     guarded(logger, async (ctx) => {
       const [, eventId, kind] = ctx.match as unknown as string[];
       await ctx.answerCallbackQuery();
-      if (kind === 'menu') return void (await reply(ctx, renderMessagingMenu(eventId!)));
+      if (kind === 'menu') {
+        return void (await reply(ctx, renderMessagingMenu(eventId!, ctx.locale)));
+      }
       await compose(ctx, eventId!, directionFromStart(kind as 'to' | 'from'));
     }),
   );
@@ -113,7 +115,8 @@ export function registerAnonymousMessaging(
           return;
         }
         case 'tr': {
-          await ctx.answerCallbackQuery({ text: 'Translating… 🌐' });
+          const a = t(ctx.locale).anon;
+          await ctx.answerCallbackQuery({ text: a.translating });
           try {
             const text = await services.messagingAssistant.translate({
               actor,
@@ -121,42 +124,43 @@ export function registerAnonymousMessaging(
               text: message.content,
               target: localeOf(ctx),
             });
-            await ctx.reply(`🌐 <b>Translation</b>\n\n${escapeHtml(text)}`, { parse_mode: 'HTML' });
+            await ctx.reply(`${a.translation}\n\n${escapeHtml(text)}`, { parse_mode: 'HTML' });
           } catch (err) {
             if (err instanceof AiError && err.code === 'NO_CONSENT')
-              await reply(ctx, renderConsentCard());
-            else if (err instanceof AiError) await ctx.reply(err.userMessage);
-            else throw err;
+              await reply(ctx, renderConsentCard(ctx.locale));
+            else if (err instanceof AiError) {
+              await ctx.reply(translateError(err.userMessage, ctx.locale));
+            } else throw err;
           }
           return;
         }
         case 'rp':
           await ctx.answerCallbackQuery();
-          await edit(ctx, renderReportConfirm(messageId!));
+          await edit(ctx, renderReportConfirm(messageId!, ctx.locale));
           return;
         case 'rpy': {
           const { alreadyReported } = await services.anonymous.report(actor, messageId!);
-          await ctx.answerCallbackQuery({
-            text: alreadyReported ? 'Already reported' : 'Reported 🚩',
-          });
-          await edit(ctx, {
-            text: '🚩 Reported. You will not receive more messages from this person.',
-            buttons: [],
-          });
+          const a = t(ctx.locale).anon;
+          await ctx.answerCallbackQuery({ text: alreadyReported ? a.alreadyReported : a.reported });
+          await edit(ctx, { text: a.reportedText, buttons: [] });
           return;
         }
         case 'bl':
         case 'ub': {
           await services.anonymous.block(actor, messageId!, action === 'bl');
-          await ctx.answerCallbackQuery({ text: action === 'bl' ? 'Blocked 🚫' : 'Unblocked ✅' });
-          await edit(ctx, renderIncomingMessage(message, { blocked: action === 'bl' }));
+          const a = t(ctx.locale).anon;
+          await ctx.answerCallbackQuery({ text: action === 'bl' ? a.blocked : a.unblocked });
+          await edit(
+            ctx,
+            renderIncomingMessage(message, { blocked: action === 'bl', locale: ctx.locale }),
+          );
           return;
         }
         default: {
           // 'keep': back to the message
           await ctx.answerCallbackQuery();
           const blocked = await services.anonymous.isBlocked(actor, messageId!);
-          await edit(ctx, renderIncomingMessage(message, { blocked }));
+          await edit(ctx, renderIncomingMessage(message, { blocked, locale: ctx.locale }));
         }
       }
     }),

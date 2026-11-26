@@ -8,7 +8,8 @@ import {
   type EventRow,
 } from '@/database/schema/index.js';
 import { AppError } from '@/shared/errors.js';
-import { announceToGroup } from '@/modules/notifications/outbox.js';
+import { announceToGroup, enqueueNotifications } from '@/modules/notifications/outbox.js';
+import { ArchiveService } from '@/modules/events/archive.service.js';
 import type { ChatGateway } from '@/modules/dashboards/chat-gateway.js';
 import { eventConfigSchema, type EventConfig } from '@/modules/events/event-config.js';
 import {
@@ -49,7 +50,11 @@ export class EventsService {
     private readonly db: Database,
     private readonly gateway: ChatGateway,
     private readonly now: () => Date = () => new Date(),
-  ) {}
+  ) {
+    this.archiver = new ArchiveService(db);
+  }
+
+  private readonly archiver: ArchiveService;
 
   /** Create an event in DRAFT. Only administrators of the group may do so. */
   async createEvent(input: {
@@ -235,12 +240,25 @@ export class EventsService {
     aiEnabled?: boolean;
     aiWebSearchEnabled?: boolean;
     anonymousMessagingEnabled?: boolean;
+    recurring?: boolean;
+    excludePreviousRecipients?: boolean;
   }): Promise<EventRow> {
     return this.db.transaction(async (tx) => {
       const event = await this.lockForOrganizer(tx, input.eventId, input.actor);
       this.assertVersion(event, input.expectedVersion);
-      if (FINAL_STATUSES.includes(event.status)) {
-        throw new AppError('INVALID_STATE', 'This event has ended.');
+      // Repetition can still be switched on after the exchange; nothing else can.
+      const onlyRecurring =
+        input.recurring !== undefined &&
+        input.aiEnabled === undefined &&
+        input.aiWebSearchEnabled === undefined &&
+        input.anonymousMessagingEnabled === undefined &&
+        input.excludePreviousRecipients === undefined;
+      const ended = onlyRecurring
+        ? event.status === 'CANCELLED' || event.status === 'ARCHIVED'
+        : FINAL_STATUSES.includes(event.status);
+      if (ended) throw new AppError('INVALID_STATE', 'This event has ended.');
+      if (input.excludePreviousRecipients !== undefined && !isEditableStatus(event.status)) {
+        throw new AppError('INVALID_STATE', 'This can only change before the draw.');
       }
       const [updated] = await tx
         .update(events)
@@ -251,6 +269,10 @@ export class EventsService {
             : {}),
           ...(input.anonymousMessagingEnabled !== undefined
             ? { anonymousMessagingEnabled: input.anonymousMessagingEnabled }
+            : {}),
+          ...(input.recurring !== undefined ? { recurring: input.recurring } : {}),
+          ...(input.excludePreviousRecipients !== undefined
+            ? { excludePreviousRecipients: input.excludePreviousRecipients }
             : {}),
           version: sql`${events.version} + 1`,
           updatedAt: sql`now()`,
@@ -327,6 +349,122 @@ export class EventsService {
     return cfg;
   }
 
+  /** Organizer archives a finished event; personal data is deleted (see ArchiveService). */
+  async archive(input: {
+    actor: Actor;
+    eventId: string;
+    expectedVersion: number;
+  }): Promise<EventRow> {
+    return this.db.transaction(async (tx) => {
+      const event = await this.lockForOrganizer(tx, input.eventId, input.actor);
+      this.assertVersion(event, input.expectedVersion);
+      if (!canTransition(event.status, 'ARCHIVED')) {
+        throw new AppError('INVALID_STATE', 'Only finished events can be archived.');
+      }
+      return (await this.archiver.archive(tx, event))!;
+    });
+  }
+
+  /**
+   * Prepare next year's edition of a finished event as a DRAFT in the same
+   * group (recurring events). Settings and organizers are copied, dates move
+   * one year ahead, and last year's pairings are excluded by default.
+   * Without an actor (the scheduler) it quietly returns undefined when the
+   * group is busy or gone or the edition already exists; organizers review
+   * the draft and open registration themselves.
+   */
+  async createNextEdition(previousId: string, actor?: Actor): Promise<EventRow | undefined> {
+    return this.db.transaction(async (tx) => {
+      const refuse = (code: AppError['code'], message: string): undefined => {
+        if (actor) throw new AppError(code, message);
+        return undefined;
+      };
+      const [prev] = await tx.select().from(events).where(eq(events.id, previousId)).for('update');
+      if (!prev) throw new AppError('NOT_FOUND', 'Event not found.');
+      if (actor) {
+        const [org] = await tx
+          .select({ userId: eventOrganizers.userId })
+          .from(eventOrganizers)
+          .where(
+            and(eq(eventOrganizers.eventId, prev.id), eq(eventOrganizers.userId, actor.userId)),
+          );
+        if (!org) throw new AppError('FORBIDDEN', 'Only the event organizer can do that.');
+      }
+      if (prev.status !== 'COMPLETED' && prev.status !== 'ARCHIVED') {
+        return refuse('INVALID_STATE', 'Only a finished event can be repeated.');
+      }
+      const [successor] = await tx
+        .select({ id: events.id })
+        .from(events)
+        .where(eq(events.previousEventId, prev.id));
+      if (successor) return refuse('CONFLICT', "Next year's edition already exists.");
+      const [group] = await tx
+        .select()
+        .from(groups)
+        .where(eq(groups.id, prev.groupId))
+        .for('update');
+      if (!group?.isActive)
+        return refuse('NOT_FOUND', 'Tovliko is not active in that group anymore.');
+      const [active] = await tx
+        .select({ id: events.id })
+        .from(events)
+        .where(and(eq(events.groupId, group.id), notInArray(events.status, [...FINAL_STATUSES])))
+        .limit(1);
+      if (active) return refuse('CONFLICT', 'This group already has an active Secret Santa event.');
+
+      const now = this.now();
+      let registrationDeadline = nextYear(prev.registrationDeadline);
+      let exchangeDate = nextYear(prev.exchangeDate);
+      // Started late (e.g. by hand after a long break): keep moving forward a year.
+      while (registrationDeadline <= now) {
+        registrationDeadline = nextYear(registrationDeadline);
+        exchangeDate = nextYear(exchangeDate);
+      }
+      const [event] = await tx
+        .insert(events)
+        .values({
+          groupId: group.id,
+          organizerId: prev.organizerId,
+          name: nextEditionName(prev.name, exchangeDate.getUTCFullYear()),
+          description: prev.description,
+          currency: prev.currency,
+          budgetMinMinor: prev.budgetMinMinor,
+          budgetMaxMinor: prev.budgetMaxMinor,
+          registrationDeadline,
+          exchangeDate,
+          timezone: prev.timezone,
+          minParticipants: prev.minParticipants,
+          maxParticipants: prev.maxParticipants,
+          anonymousMessagingEnabled: prev.anonymousMessagingEnabled,
+          aiEnabled: prev.aiEnabled,
+          aiWebSearchEnabled: prev.aiWebSearchEnabled,
+          recurring: prev.recurring,
+          previousEventId: prev.id,
+          excludePreviousRecipients: true,
+        })
+        .returning();
+      const organizers = await tx
+        .select({ userId: eventOrganizers.userId })
+        .from(eventOrganizers)
+        .where(eq(eventOrganizers.eventId, prev.id));
+      if (organizers.length > 0) {
+        await tx
+          .insert(eventOrganizers)
+          .values(organizers.map((o) => ({ eventId: event!.id, userId: o.userId })));
+      }
+      await enqueueNotifications(
+        tx,
+        organizers.map((o) => ({
+          eventId: event!.id,
+          userId: o.userId,
+          type: 'NEXT_EDITION_READY' as const,
+          idempotencyKey: `next-edition:${event!.id}:${o.userId}`,
+        })),
+      );
+      return event!;
+    });
+  }
+
   private async lockForOrganizer(tx: Tx, eventId: string, actor: Actor): Promise<EventRow> {
     const [event] = await tx.select().from(events).where(eq(events.id, eventId)).for('update');
     if (!event) throw new AppError('NOT_FOUND', 'Event not found.');
@@ -346,4 +484,18 @@ export class EventsService {
       throw new AppError('STALE', 'This panel is out of date. Please reopen it.');
     }
   }
+}
+
+/** Same instant one calendar year later (Feb 29 becomes Feb 28). */
+export function nextYear(date: Date): Date {
+  const d = new Date(date);
+  const month = d.getUTCMonth();
+  d.setUTCFullYear(d.getUTCFullYear() + 1);
+  if (d.getUTCMonth() !== month) d.setUTCDate(0);
+  return d;
+}
+
+/** "Office Santa 2026" -> "Office Santa 2027"; names without a year are kept. */
+export function nextEditionName(name: string, year: number): string {
+  return name.replace(/\b(19|20)\d{2}\b/, String(year)).slice(0, 80);
 }

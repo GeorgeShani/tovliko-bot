@@ -1,4 +1,5 @@
 import type { Bot } from 'grammy';
+import { isLocale, t } from '@/i18n/index.js';
 import type { GiftStatus } from '@/database/schema/index.js';
 import { toKeyboard } from '@/integrations/telegram/gateway.js';
 import type { MessageView } from '@/modules/dashboards/chat-gateway.js';
@@ -30,12 +31,6 @@ const GIFT_STATUS_ACTIONS: Record<string, GiftStatus> = {
   notpurchased: 'NOT_PURCHASED',
   received: 'RECEIVED',
 };
-const GIFT_STATUS_TOAST: Record<GiftStatus, string> = {
-  NOT_PURCHASED: 'Marked as not bought yet',
-  PURCHASED: '🛍️ Marked as bought',
-  DELIVERED: '📦 Marked as delivered',
-  RECEIVED: '✅ Thanks! Your Santa will be glad.',
-};
 
 const WISHLIST_TEXT_ACTIONS: Record<string, WishlistTextField> = {
   pref: 'pref',
@@ -55,8 +50,6 @@ export function registerPrivateSpace(bot: Bot<BotContext>, services: Services, l
     return { userId: ctx.dbUser.id, telegramId: ctx.dbUser.telegramId };
   }
 
-  const localeOf = (ctx: BotContext): 'en' | 'ka' =>
-    ctx.dbUser?.languageCode === 'ka' ? 'ka' : 'en';
   const reply = (ctx: BotContext, view: MessageView) =>
     ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: toKeyboard(view) });
 
@@ -69,7 +62,7 @@ export function registerPrivateSpace(bot: Bot<BotContext>, services: Services, l
   }
 
   /** Reveal card for the caller's own recipient, delivered into the event's topic. */
-  async function sendReveal(actor: Actor, eventId: string) {
+  async function sendReveal(ctx: BotContext, actor: Actor, eventId: string) {
     const mine = await services.assignments.getMyRecipient(eventId, actor.userId);
     const wishlist = await services.wishlists
       .getRecipientWishlist(eventId, actor.userId)
@@ -82,20 +75,21 @@ export function registerPrivateSpace(bot: Bot<BotContext>, services: Services, l
         recipientName: mine.recipientName,
         wishlist,
         showAi: services.ai.isEnabled(),
+        locale: ctx.locale,
       }),
     );
   }
 
   async function sendEventPicker(ctx: BotContext, kind: 'my' | 'rv' | 'wl') {
     const events = await services.privateSpace.listEvents(actorOf(ctx).userId);
-    const view = renderEventPicker(events, kind);
+    const view = renderEventPicker(events, kind, ctx.locale);
     // A single event needs no picker.
     if (events.length === 1 && kind !== 'my') {
       const only = events[0]!;
-      if (kind === 'rv') await sendReveal(actorOf(ctx), only.eventId);
+      if (kind === 'rv') await sendReveal(ctx, actorOf(ctx), only.eventId);
       else {
         const wl = await services.wishlists.getMine(only.eventId, actorOf(ctx).userId);
-        await reply(ctx, renderMyWishlist(only.eventId, wl, services.ai.isEnabled()));
+        await reply(ctx, renderMyWishlist(only.eventId, wl, services.ai.isEnabled(), ctx.locale));
       }
       return;
     }
@@ -121,7 +115,7 @@ export function registerPrivateSpace(bot: Bot<BotContext>, services: Services, l
     guarded(logger, async (ctx) => {
       const events = await services.privateSpace.listEvents(actorOf(ctx).userId);
       await ctx.answerCallbackQuery();
-      await services.gateway.sendMessage(ctx.chat!.id, renderEventPicker(events, 'my'));
+      await services.gateway.sendMessage(ctx.chat!.id, renderEventPicker(events, 'my', ctx.locale));
     }),
   );
 
@@ -133,7 +127,7 @@ export function registerPrivateSpace(bot: Bot<BotContext>, services: Services, l
       await services.anonymous
         .deliverPending(actorOf(ctx).userId, eventId)
         .catch((err: unknown) => logger.warn({ err }, 'Pending anonymous delivery failed'));
-      await ctx.answerCallbackQuery({ text: 'Opened ☃️' });
+      await ctx.answerCallbackQuery({ text: t(ctx.locale).private.opened });
     }),
   );
 
@@ -141,7 +135,7 @@ export function registerPrivateSpace(bot: Bot<BotContext>, services: Services, l
     PRIVATE_PATTERNS.reveal,
     guarded(logger, async (ctx) => {
       const eventId = (ctx.match as unknown as string[])[1]!;
-      await sendReveal(actorOf(ctx), eventId);
+      await sendReveal(ctx, actorOf(ctx), eventId);
       await ctx.answerCallbackQuery({ text: '🤫' });
     }),
   );
@@ -154,7 +148,7 @@ export function registerPrivateSpace(bot: Bot<BotContext>, services: Services, l
       const actor = actorOf(ctx);
       const status = GIFT_STATUS_ACTIONS[action!]!;
       await services.giftStatus.set({ actor, eventId: eventId!, status });
-      await ctx.answerCallbackQuery({ text: GIFT_STATUS_TOAST[status] });
+      await ctx.answerCallbackQuery({ text: t(ctx.locale).gift.toast[status] });
       await editInPlace(ctx, await services.privateSpace.renderDashboard(eventId!, actor.userId));
     }),
   );
@@ -168,7 +162,7 @@ export function registerPrivateSpace(bot: Bot<BotContext>, services: Services, l
       await services.privateSpace.sendToSpace(
         eventId,
         actor.userId,
-        renderRecipientWishlist(eventId, view),
+        renderRecipientWishlist(eventId, view, ctx.locale),
       );
       await ctx.answerCallbackQuery();
     }),
@@ -182,20 +176,24 @@ export function registerPrivateSpace(bot: Bot<BotContext>, services: Services, l
       await ctx.answerCallbackQuery();
       if (action === 'view') {
         const view = await services.wishlists.getMine(eventId!, actor.userId);
-        await editInPlace(ctx, renderMyWishlist(eventId!, view, services.ai.isEnabled()));
+        await editInPlace(
+          ctx,
+          renderMyWishlist(eventId!, view, services.ai.isEnabled(), ctx.locale),
+        );
       } else if (action === 'rmmenu') {
         const view = await services.wishlists.getMine(eventId!, actor.userId);
-        await editInPlace(ctx, renderRemoveItemMenu(eventId!, view));
+        await editInPlace(ctx, renderRemoveItemMenu(eventId!, view, ctx.locale));
       } else if (action === 'ai') {
-        await ctx.conversation.enter(WISHLIST_AI_CONVERSATION, eventId, actor, localeOf(ctx));
+        await ctx.conversation.enter(WISHLIST_AI_CONVERSATION, eventId, actor, ctx.locale);
       } else if (action === 'add') {
-        await ctx.conversation.enter(WISHLIST_ADD_CONVERSATION, eventId, actor);
+        await ctx.conversation.enter(WISHLIST_ADD_CONVERSATION, eventId, actor, ctx.locale);
       } else {
         await ctx.conversation.enter(
           WISHLIST_TEXT_CONVERSATION,
           eventId,
           WISHLIST_TEXT_ACTIONS[action!],
           actor,
+          ctx.locale,
         );
       }
     }),
@@ -207,9 +205,9 @@ export function registerPrivateSpace(bot: Bot<BotContext>, services: Services, l
       const itemId = (ctx.match as unknown as string[])[1]!;
       const actor = actorOf(ctx);
       const eventId = await services.wishlists.removeItem({ itemId, userId: actor.userId });
-      await ctx.answerCallbackQuery({ text: 'Removed ✅' });
+      await ctx.answerCallbackQuery({ text: t(ctx.locale).common.removed });
       const view = await services.wishlists.getMine(eventId, actor.userId);
-      await editInPlace(ctx, renderRemoveItemMenu(eventId, view));
+      await editInPlace(ctx, renderRemoveItemMenu(eventId, view, ctx.locale));
     }),
   );
 
@@ -223,11 +221,9 @@ export function registerPrivateSpace(bot: Bot<BotContext>, services: Services, l
         eventId: eventId!,
         expectedParticipants: Number(count),
       });
-      await ctx.answerCallbackQuery({ text: 'Names distributed 🎉' });
-      await editInPlace(ctx, {
-        text: `🎉 <b>Done!</b> ${participants} participants now have a secret recipient.\nI'm telling them privately.`,
-        buttons: [],
-      });
+      const m = t(ctx.locale);
+      await ctx.answerCallbackQuery({ text: m.draw.toast });
+      await editInPlace(ctx, { text: m.draw.done(participants), buttons: [] });
 
       // Side effects after the commit: failures here never touch the assignments.
       await services.dashboards
@@ -236,7 +232,10 @@ export function registerPrivateSpace(bot: Bot<BotContext>, services: Services, l
       const group = await services.groups.getById(event.groupId);
       if (group) {
         await services.gateway
-          .sendMessage(group.telegramChatId, renderDrawAnnouncement(event))
+          .sendMessage(
+            group.telegramChatId,
+            renderDrawAnnouncement(event, isLocale(group.locale) ? group.locale : 'en'),
+          )
           .catch((err: unknown) => logger.error({ err, eventId }, 'Draw announcement failed'));
       }
     }),

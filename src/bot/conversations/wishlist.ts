@@ -4,7 +4,8 @@ import { toKeyboard } from '@/integrations/telegram/gateway.js';
 import { AppError } from '@/shared/errors.js';
 import type { Services } from '@/services.js';
 import type { BotConversation, ConvContext } from '@/bot/context.js';
-import { ask, parsers } from '@/bot/conversations/ask.js';
+import { ask, parsersFor } from '@/bot/conversations/ask.js';
+import { t, translateError, type Locale } from '@/i18n/index.js';
 
 export const WISHLIST_ADD_CONVERSATION = 'wishlistAdd';
 export const WISHLIST_TEXT_CONVERSATION = 'wishlistText';
@@ -16,15 +17,21 @@ async function mutate(
   services: Services,
   eventId: string,
   userId: string,
+  locale: Locale,
   op: () => Promise<unknown>,
 ) {
   return conversation.external(async () => {
     try {
       await op();
       const view = await services.wishlists.getMine(eventId, userId);
-      return { ok: true as const, view: renderMyWishlist(eventId, view, services.ai.isEnabled()) };
+      return {
+        ok: true as const,
+        view: renderMyWishlist(eventId, view, services.ai.isEnabled(), locale),
+      };
     } catch (err) {
-      if (err instanceof AppError) return { ok: false as const, error: err.message };
+      if (err instanceof AppError) {
+        return { ok: false as const, error: translateError(err.message, locale) };
+      }
       throw err;
     }
   });
@@ -37,34 +44,18 @@ export function wishlistAddWizard(services: Services) {
     ctx: ConvContext,
     eventId: string,
     actor: Actor,
+    locale: Locale = 'en',
   ): Promise<void> {
-    const title = (await ask(
-      conversation,
-      ctx,
-      'What would you like? (item name)',
-      parsers.title,
-    ))!;
-    const description = await ask(
-      conversation,
-      ctx,
-      'A short description? (size, color, edition…)',
-      parsers.text(300),
-      { skippable: true },
-    );
-    const link = await ask(conversation, ctx, 'A link to the item?', parsers.url, {
-      skippable: true,
-    });
-    const price = await ask(
-      conversation,
-      ctx,
-      'Approximate price? (just the number)',
-      parsers.amount,
-      {
-        skippable: true,
-      },
-    );
+    const w = t(locale).wishlist;
+    const parsers = parsersFor(locale);
+    const opt = { locale };
+    const skip = { locale, skippable: true };
+    const title = (await ask(conversation, ctx, w.askTitle, parsers.title, opt))!;
+    const description = await ask(conversation, ctx, w.askDescription, parsers.text(300), skip);
+    const link = await ask(conversation, ctx, w.askLink, parsers.url, skip);
+    const price = await ask(conversation, ctx, w.askPrice, parsers.amount, skip);
 
-    const result = await mutate(conversation, services, eventId, actor.userId, () =>
+    const result = await mutate(conversation, services, eventId, actor.userId, locale, () =>
       services.wishlists.addItem({
         eventId,
         userId: actor.userId,
@@ -77,22 +68,16 @@ export function wishlistAddWizard(services: Services) {
       }),
     );
     if (!result.ok) {
-      await ctx.reply(`☃️ I couldn't add that: ${result.error}`);
+      await ctx.reply(w.addFailed(result.error));
       return;
     }
-    await ctx.reply('✅ Added to your wishlist.');
+    await ctx.reply(w.added);
     await ctx.reply(result.view.text, {
       parse_mode: 'HTML',
       reply_markup: toKeyboard(result.view),
     });
   };
 }
-
-const TEXT_PROMPTS: Record<WishlistTextField, string> = {
-  pref: 'Describe what you like (preferred gifts, styles, favorite colors…).',
-  restr: 'Anything you do NOT want? (allergies, things you already have…)',
-  int: 'List your interests, separated by commas.',
-};
 
 /** Edit preferences, restrictions or interests. */
 export function wishlistTextWizard(services: Services) {
@@ -102,34 +87,35 @@ export function wishlistTextWizard(services: Services) {
     eventId: string,
     field: WishlistTextField,
     actor: Actor,
+    locale: Locale = 'en',
   ): Promise<void> {
-    const prompt = `${TEXT_PROMPTS[field]}\n(/skip to clear it)`;
+    const m = t(locale);
+    const w = m.wishlist;
+    const parsers = parsersFor(locale);
+    const skip = { locale, skippable: true };
+    const base = field === 'pref' ? w.promptPref : field === 'restr' ? w.promptRestr : w.promptInt;
+    const prompt = `${base}\n${m.common.skipToClear}`;
     const patch =
       field === 'int'
         ? {
-            interests:
-              (await ask(conversation, ctx, prompt, parsers.interests, { skippable: true })) ?? [],
+            interests: (await ask(conversation, ctx, prompt, parsers.interests, skip)) ?? [],
           }
         : field === 'pref'
           ? {
-              preferences:
-                (await ask(conversation, ctx, prompt, parsers.text(500), { skippable: true })) ??
-                null,
+              preferences: (await ask(conversation, ctx, prompt, parsers.text(500), skip)) ?? null,
             }
           : {
-              restrictions:
-                (await ask(conversation, ctx, prompt, parsers.text(500), { skippable: true })) ??
-                null,
+              restrictions: (await ask(conversation, ctx, prompt, parsers.text(500), skip)) ?? null,
             };
 
-    const result = await mutate(conversation, services, eventId, actor.userId, () =>
+    const result = await mutate(conversation, services, eventId, actor.userId, locale, () =>
       services.wishlists.updateTexts({ eventId, userId: actor.userId, patch }),
     );
     if (!result.ok) {
-      await ctx.reply(`☃️ I couldn't save that: ${result.error}`);
+      await ctx.reply(w.saveFailed(result.error));
       return;
     }
-    await ctx.reply('✅ Saved.');
+    await ctx.reply(w.saved);
     await ctx.reply(result.view.text, {
       parse_mode: 'HTML',
       reply_markup: toKeyboard(result.view),

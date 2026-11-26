@@ -66,6 +66,13 @@ export async function start() {
   });
   const scheduler = new ReminderScheduler(db, logger, {
     onEventChanged: (eventId) => services.dashboards.refresh(eventId),
+    createNextEdition: (previousId) => services.events.createNextEdition(previousId),
+    archive: services.archive,
+    lifecycle: {
+      archiveAfterDays: env.EVENT_ARCHIVE_AFTER_DAYS,
+      retentionDays: env.EVENT_RETENTION_DAYS,
+      nextEditionLeadDays: env.NEXT_EDITION_LEAD_DAYS,
+    },
   });
 
   let health: Server | undefined;

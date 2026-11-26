@@ -25,6 +25,9 @@ import { ParticipantsService } from '@/modules/participants/participants.service
 import { GroupsService } from '@/modules/groups/groups.service.js';
 import { UsersService } from '@/modules/users/users.service.js';
 import { MonitoringService } from '@/modules/monitoring/monitoring.service.js';
+import { ExclusionsService } from '@/modules/exclusions/exclusions.service.js';
+import { ArchiveService } from '@/modules/events/archive.service.js';
+import type { Locale } from '@/i18n/index.js';
 import type { Logger } from '@/shared/logger.js';
 
 /** Composition root for application services (transport-independent). */
@@ -51,6 +54,9 @@ export interface Services {
   anonymous: AnonymousMessagesService;
   messagingAssistant: MessagingAssistantService;
   monitoring: MonitoringService;
+  exclusions: ExclusionsService;
+  archive: ArchiveService;
+  defaultLocale: Locale;
   gateway: ChatGateway;
   botUsername: () => string;
 }
@@ -62,6 +68,7 @@ export function createServices(deps: {
     Env,
     | 'DEFAULT_TIMEZONE'
     | 'DEFAULT_CURRENCY'
+    | 'DEFAULT_LANGUAGE'
     | 'ANONYMOUS_MAX_PER_HOUR'
     | 'ANONYMOUS_MAX_PER_DAY'
     | 'ANONYMOUS_REPORT_MUTE_THRESHOLD'
@@ -79,6 +86,7 @@ export function createServices(deps: {
   const groups = new GroupsService(db, {
     timezone: env.DEFAULT_TIMEZONE,
     currency: env.DEFAULT_CURRENCY,
+    locale: env.DEFAULT_LANGUAGE,
   });
   const events = new EventsService(db, gateway);
   const participants = new ParticipantsService(db, gateway);
@@ -146,6 +154,9 @@ export function createServices(deps: {
     ),
     anonymous,
     messagingAssistant: new MessagingAssistantService(ai, anonymous, wishlists, users),
+    exclusions: new ExclusionsService(db),
+    archive: new ArchiveService(db),
+    defaultLocale: env.DEFAULT_LANGUAGE,
     monitoring: new MonitoringService({
       db,
       gateway,

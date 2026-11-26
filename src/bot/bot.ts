@@ -33,6 +33,8 @@ import {
   wishlistTextWizard,
 } from '@/bot/conversations/wishlist.js';
 import { createPostgresSessionStorage, createPostgresStorage } from '@/bot/session.js';
+import { registerLanguage } from '@/bot/handlers/language.js';
+import { LOCALES, isLocale, resolveLocale, t } from '@/i18n/index.js';
 
 export function createBot(opts: {
   token: string;
@@ -87,6 +89,14 @@ export function createBot(opts: {
         await services.users.setPrivateChat(ctx.dbUser.id, chat.id, true);
       }
     }
+    // Language (PLAN.md §40): personal replies follow the user, group posts the group.
+    ctx.locale = resolveLocale(ctx.dbUser, services.defaultLocale);
+    ctx.chatLocale = ctx.locale;
+    if (ctx.chat && ctx.chat.type !== 'private') {
+      const group = await services.groups.getByChatId(ctx.chat.id);
+      ctx.chatLocale = isLocale(group?.locale) ? group.locale : services.defaultLocale;
+      if (!ctx.dbUser) ctx.locale = ctx.chatLocale;
+    }
     await next();
   });
 
@@ -94,7 +104,7 @@ export function createBot(opts: {
     conversations({
       storage: {
         type: 'key',
-        version: 1, // bump when conversation code changes incompatibly
+        version: 2, // bump when conversation code changes incompatibly (2: locale argument)
         adapter: createPostgresStorage(db, 'conv:'),
       },
     }),
@@ -103,7 +113,7 @@ export function createBot(opts: {
   bot.command('cancel', async (ctx) => {
     const stopped = ctx.chat ? cancelAiRun(ctx.chat.id) : false;
     await ctx.conversation.exitAll();
-    if (!stopped) await ctx.reply('☃️ Cancelled.');
+    if (!stopped) await ctx.reply(t(ctx.locale).common.cancelled);
   });
   bot.use(createConversation(createEventWizard(services), CREATE_EVENT_CONVERSATION));
   bot.use(createConversation(editEventWizard(services), EDIT_EVENT_CONVERSATION));
@@ -113,6 +123,7 @@ export function createBot(opts: {
   bot.use(createConversation(eventAiWizard(services), EVENT_AI_CONVERSATION));
   bot.use(createConversation(anonComposeWizard(services), ANON_COMPOSE_CONVERSATION));
 
+  registerLanguage(bot, services, logger);
   registerMembership(bot, services, logger);
   registerGroupHandlers(bot, services, logger);
   registerParticipation(bot, services, logger);
@@ -129,36 +140,45 @@ export function createBot(opts: {
   return { bot, services };
 }
 
-/** Context-specific command menus (PLAN.md §39), for what exists so far. */
+/** Context-specific command menus (PLAN.md §39), in every supported language. */
 export async function registerCommands(api: Api): Promise<void> {
-  await api.setMyCommands(
-    [
-      { command: 'start', description: 'Open Tovliko' },
-      { command: 'help', description: 'Display help' },
-      { command: 'events', description: 'List my events' },
-      { command: 'recipient', description: 'Reveal my secret recipient' },
-      { command: 'wishlist', description: 'Manage my wishlist' },
-      { command: 'ask', description: 'Ask Tovliko anything' },
-      { command: 'giftideas', description: 'AI gift ideas for my recipient' },
-      { command: 'anonymous', description: 'Send anonymous messages' },
-      { command: 'settings', description: 'AI and other settings' },
-      { command: 'privacy', description: 'AI privacy information' },
-      { command: 'reset_ai', description: 'Forget our AI conversation' },
-      { command: 'cancel', description: 'Cancel the current step' },
-    ],
-    { scope: { type: 'all_private_chats' } },
-  );
-  await api.setMyCommands(
-    [
-      { command: 'create', description: 'Create a Secret Santa event' },
-      { command: 'santa', description: 'Show the event dashboard' },
-      { command: 'join', description: 'Join the Secret Santa' },
-      { command: 'leave', description: 'Leave the Secret Santa' },
-      { command: 'participants', description: 'See who is participating' },
-      { command: 'draw', description: 'Give out the names (organizer)' },
-      { command: 'ask', description: 'Ask Tovliko about the event' },
-      { command: 'setup', description: 'Check Tovliko setup' },
-    ],
-    { scope: { type: 'all_group_chats' } },
-  );
+  const PRIVATE = [
+    'start',
+    'help',
+    'events',
+    'recipient',
+    'wishlist',
+    'ask',
+    'giftideas',
+    'anonymous',
+    'settings',
+    'language',
+    'privacy',
+    'reset_ai',
+    'cancel',
+  ] as const;
+  const GROUP = [
+    'create',
+    'santa',
+    'join',
+    'leave',
+    'participants',
+    'draw',
+    'ask',
+    'language',
+    'setup',
+  ] as const;
+  for (const locale of LOCALES) {
+    const c = t(locale).commands;
+    // English is also the default for every other client language.
+    const language = locale === 'en' ? {} : { language_code: locale };
+    await api.setMyCommands(
+      PRIVATE.map((command) => ({ command, description: c[command] })),
+      { scope: { type: 'all_private_chats' }, ...language },
+    );
+    await api.setMyCommands(
+      GROUP.map((command) => ({ command, description: c[command] })),
+      { scope: { type: 'all_group_chats' }, ...language },
+    );
+  }
 }

@@ -32,6 +32,8 @@ const baseSchema = z.object({
   AI_MONTHLY_BUDGET_USD: z.coerce.number().nonnegative().default(10),
   AI_CONVERSATION_RETENTION_DAYS: int(30),
   AI_WEB_SEARCH_ENABLED: z.stringbool().default(false),
+  /** Route short, simple chat questions to AI_STRUCTURED_MODEL to save cost. */
+  AI_ECONOMY_ROUTING: z.stringbool().default(true),
   AI_MAX_WEB_SEARCHES_PER_USER_PER_DAY: int(5),
   /** JSON: { "<model-id>": { "inputPerMTok": 2.5, "outputPerMTok": 10, "cachedInputPerMTok": 1.25 } } (USD) */
   AI_PRICING_JSON: z.string().optional(),
@@ -59,7 +61,12 @@ const baseSchema = z.object({
   WEBHOOK_SECRET: z.string().optional(),
 
   ANONYMOUS_MESSAGE_RETENTION_DAYS: int(90),
-  EVENT_RETENTION_DAYS: int(365),
+  /** Archived events (participants and pairs only) are deleted this long after archiving. */
+  EVENT_RETENTION_DAYS: int(400),
+  /** Finished (completed or cancelled) events are archived this long after they ended. */
+  EVENT_ARCHIVE_AFTER_DAYS: int(30),
+  /** Recurring events: next year's draft appears this many days before the exchange anniversary. */
+  NEXT_EDITION_LEAD_DAYS: int(60),
   ANONYMOUS_MAX_PER_HOUR: int(10),
   ANONYMOUS_MAX_PER_DAY: int(40),
   /** Reports (one per message per reporter) against a sender in an event before they are muted. */

@@ -5,6 +5,7 @@ import type { Logger } from '@/shared/logger.js';
 import type { ChatGateway, MessageView } from '@/modules/dashboards/chat-gateway.js';
 import type { ParticipantsService } from '@/modules/participants/participants.service.js';
 import { renderDashboard } from '@/modules/dashboards/dashboard-view.js';
+import { isLocale } from '@/i18n/index.js';
 
 export class DashboardsService {
   constructor(
@@ -59,6 +60,7 @@ export class DashboardsService {
       organizer: ctx.organizer,
       participantCount: await this.participants.countActiveParticipants(ctx.event.id),
       botUsername: this.botUsername(),
+      locale: isLocale(ctx.locale) ? ctx.locale : 'en',
     });
   }
 
@@ -95,6 +97,7 @@ export class DashboardsService {
       event: row.event,
       organizer: row.organizer,
       chatId: row.group.telegramChatId,
+      locale: row.group.locale,
       dashboard,
     };
   }

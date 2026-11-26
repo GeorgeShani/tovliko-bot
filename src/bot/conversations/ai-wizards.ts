@@ -5,7 +5,8 @@ import { AppError } from '@/shared/errors.js';
 import { escapeHtml } from '@/shared/html.js';
 import type { Services } from '@/services.js';
 import type { BotConversation, ConvContext } from '@/bot/context.js';
-import { ask, parsers } from '@/bot/conversations/ask.js';
+import { ask, parsersFor } from '@/bot/conversations/ask.js';
+import { t, translateError, type Locale } from '@/i18n/index.js';
 import { renderConsentCard, renderPendingCard } from '@/bot/handlers/ai.js';
 
 export const WISHLIST_AI_CONVERSATION = 'wishlistAi';
@@ -17,24 +18,33 @@ export type Failure = { ok: false; error: string; consent: boolean };
 export function attempt<T extends object>(
   conversation: BotConversation,
   run: () => Promise<T>,
+  locale: Locale = 'en',
 ): Promise<({ ok: true } & T) | Failure> {
   return conversation.external(async () => {
     try {
       return { ok: true as const, ...(await run()) };
     } catch (err) {
       if (err instanceof AiError) {
-        return { ok: false as const, error: err.userMessage, consent: err.code === 'NO_CONSENT' };
+        return {
+          ok: false as const,
+          error: translateError(err.userMessage, locale),
+          consent: err.code === 'NO_CONSENT',
+        };
       }
       if (err instanceof AppError)
-        return { ok: false as const, error: err.message, consent: false };
+        return { ok: false as const, error: translateError(err.message, locale), consent: false };
       throw err;
     }
   });
 }
 
-export async function replyFailure(ctx: ConvContext, f: Failure): Promise<void> {
+export async function replyFailure(
+  ctx: ConvContext,
+  f: Failure,
+  locale: Locale = 'en',
+): Promise<void> {
   if (f.consent) {
-    const card = renderConsentCard();
+    const card = renderConsentCard(locale);
     await ctx.reply(card.text, { parse_mode: 'HTML', reply_markup: toKeyboard(card) });
   } else {
     await ctx.reply(`☃️ ${f.error}`);
@@ -48,26 +58,28 @@ export function wishlistAiWizard(services: Services) {
     ctx: ConvContext,
     eventId: string,
     actor: Actor,
-    locale: 'en' | 'ka',
+    locale: Locale,
   ): Promise<void> {
-    const text = (await ask(
-      conversation,
-      ctx,
-      'Tell me what you like, in your own words — hobbies, favorite things, and anything you do NOT want. ✨',
-      parsers.text(1000),
-    ))!;
+    const m = t(locale);
+    const text = (await ask(conversation, ctx, m.wishlist.aiPrompt, parsersFor(locale).text(1000), {
+      locale,
+    }))!;
     await ctx.replyWithChatAction('typing').catch(() => undefined);
 
-    const result = await attempt(conversation, async () => {
-      const proposal = await services.wishlistAssistant.propose({ actor, eventId, text, locale });
-      return { pending: proposal.pending, missing: proposal.missingInformation };
-    });
-    if (!result.ok) return replyFailure(ctx, result);
+    const result = await attempt(
+      conversation,
+      async () => {
+        const proposal = await services.wishlistAssistant.propose({ actor, eventId, text, locale });
+        return { pending: proposal.pending, missing: proposal.missingInformation };
+      },
+      locale,
+    );
+    if (!result.ok) return replyFailure(ctx, result, locale);
 
-    const card = renderPendingCard(result.pending);
+    const card = renderPendingCard(result.pending, locale);
     const missing =
       result.missing.length > 0
-        ? `\n\n💡 You could also tell me: ${result.missing.map(escapeHtml).join(', ')}`
+        ? `\n\n${m.wishlist.aiMissing(result.missing.map(escapeHtml).join(', '))}`
         : '';
     await ctx.reply(card.text + missing, { parse_mode: 'HTML', reply_markup: toKeyboard(card) });
   };
@@ -80,34 +92,36 @@ export function eventAiWizard(services: Services) {
     ctx: ConvContext,
     groupChatId: number,
     actor: Actor,
-    locale: 'en' | 'ka',
+    locale: Locale,
   ): Promise<void> {
+    const m = t(locale);
     let transcript = '';
-    let prompt =
-      '☃️ Describe your Secret Santa in your own words — name, budget, when registration closes and when you exchange gifts (please include the year).\n\nSend /cancel to stop.';
+    let prompt = m.ai.describeEvent;
 
     for (let round = 0; round < 4; round++) {
-      const answer = (await ask(conversation, ctx, prompt, parsers.text(800)))!;
+      const answer = (await ask(conversation, ctx, prompt, parsersFor(locale).text(800), {
+        locale,
+      }))!;
       transcript = `${transcript}\n${answer}`.trim();
       await ctx.replyWithChatAction('typing').catch(() => undefined);
 
-      const result = await attempt(conversation, () =>
-        services.eventSetup.propose({ actor, groupChatId, text: transcript, locale }),
+      const result = await attempt(
+        conversation,
+        () => services.eventSetup.propose({ actor, groupChatId, text: transcript, locale }),
+        locale,
       );
-      if (!result.ok) return replyFailure(ctx, result);
+      if (!result.ok) return replyFailure(ctx, result, locale);
 
       if (result.kind === 'ready') {
-        const card = renderPendingCard(result.pending);
-        await ctx.reply(`${card.text}\n\nShall I publish it to the group?`, {
+        const card = renderPendingCard(result.pending, locale);
+        await ctx.reply(`${card.text}\n\n${m.ai.publishQuestion}`, {
           parse_mode: 'HTML',
           reply_markup: toKeyboard(card),
         });
         return;
       }
-      prompt = `I need a bit more:\n${result.questions.map((q) => `• ${q}`).join('\n')}`;
+      prompt = m.ai.needMore(result.questions.map((q) => `• ${q}`).join('\n'));
     }
-    await ctx.reply(
-      "☃️ Let's do this step by step instead — send /create in the group and choose the guided setup.",
-    );
+    await ctx.reply(m.ai.stepByStepInstead);
   };
 }

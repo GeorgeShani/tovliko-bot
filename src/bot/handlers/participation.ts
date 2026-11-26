@@ -4,10 +4,10 @@ import { GatewayError } from '@/modules/dashboards/chat-gateway.js';
 import { GROUP_CALLBACK_PATTERN } from '@/modules/dashboards/dashboard-view.js';
 import type { Actor } from '@/modules/events/events.service.js';
 import {
-  JOINED_ALERT,
   participantsAlert,
   renderParticipantList,
 } from '@/modules/participants/participant-views.js';
+import { t } from '@/i18n/index.js';
 import { AppError } from '@/shared/errors.js';
 import { escapeHtml } from '@/shared/html.js';
 import type { Logger } from '@/shared/logger.js';
@@ -100,22 +100,25 @@ export function registerParticipation(bot: Bot<BotContext>, services: Services, 
     guarded(logger, async (ctx: GroupContext) => {
       const [, kind, eventId] = ctx.match as unknown as string[];
       const chatId = ctx.chat.id;
+      // Callback answers are shown only to the clicker: use their language.
+      const p = t(ctx.locale).participants;
 
       if (kind === 'jn') {
         const result = await doJoin(ctx, eventId!, chatId);
         await ctx.answerCallbackQuery({
-          text: result.joined ? JOINED_ALERT : "You're already in 🎁",
+          text: result.joined ? p.joinedAlert : p.alreadyIn,
           show_alert: true,
         });
       } else if (kind === 'lv') {
         const result = await doLeave(ctx, eventId!, chatId);
-        await ctx.answerCallbackQuery({
-          text: result.left ? 'You left the event.' : "You weren't participating.",
-        });
+        await ctx.answerCallbackQuery({ text: result.left ? p.left : p.notParticipating });
       } else if (kind === 'ps') {
         await eventInChat(eventId!, chatId);
         const people = await services.participants.list(eventId!);
-        await ctx.answerCallbackQuery({ text: participantsAlert(people), show_alert: true });
+        await ctx.answerCallbackQuery({
+          text: participantsAlert(people, ctx.locale),
+          show_alert: true,
+        });
       } else if (kind === 'dr') {
         // Organizer-only; the confirmation happens privately (PLAN.md §14).
         const { actor } = actorOf(ctx);
@@ -130,10 +133,7 @@ export function registerParticipation(bot: Bot<BotContext>, services: Services, 
         const event = await eventInChat(eventId!, chatId);
         const mine = await services.assignments.getMyRecipient(event.id, actor.userId);
         const name = mine.recipientName.slice(0, 80);
-        await ctx.answerCallbackQuery({
-          text: `🤫 Your secret recipient is…\n\n🎁 ${name}\n\nOpen your private space for the wishlist.`,
-          show_alert: true,
-        });
+        await ctx.answerCallbackQuery({ text: p.revealAlert(name), show_alert: true });
         await openPrivateSpace(user, event.id);
       } else {
         // 'pv': straight to the user's own chat if connected, otherwise a one-user deep link.
@@ -143,7 +143,7 @@ export function registerParticipation(bot: Bot<BotContext>, services: Services, 
           throw new AppError('FORBIDDEN', 'Join the event first.');
         }
         if (await openPrivateSpace(user, event.id)) {
-          await ctx.answerCallbackQuery({ text: 'Sent to your private chat ☃️' });
+          await ctx.answerCallbackQuery({ text: p.sentToPrivate });
           return;
         }
         const token = await services.invitations.issueForParticipant({
@@ -163,8 +163,9 @@ export function registerParticipation(bot: Bot<BotContext>, services: Services, 
     guarded(logger, async (ctx: GroupContext) => {
       const event = await activeEventOf(ctx.chat.id);
       const result = await doJoin(ctx, event.id, ctx.chat.id);
-      const name = escapeHtml(ctx.from?.first_name ?? 'You');
-      await ctx.reply(result.joined ? `🎁 ${name} joined!` : `${name}, you're already in 🎁`, {
+      const name = escapeHtml(ctx.from?.first_name ?? '🎁');
+      const p = t(ctx.chatLocale).participants;
+      await ctx.reply(result.joined ? p.joined(name) : p.alreadyJoined(name), {
         parse_mode: 'HTML',
       });
     }),
@@ -175,7 +176,8 @@ export function registerParticipation(bot: Bot<BotContext>, services: Services, 
     guarded(logger, async (ctx: GroupContext) => {
       const event = await activeEventOf(ctx.chat.id);
       const result = await doLeave(ctx, event.id, ctx.chat.id);
-      await ctx.reply(result.left ? '🚪 You left the event.' : "You weren't participating.");
+      const p = t(ctx.chatLocale).participants;
+      await ctx.reply(result.left ? p.leftReply : p.notParticipating);
     }),
   );
 
@@ -184,7 +186,9 @@ export function registerParticipation(bot: Bot<BotContext>, services: Services, 
     guarded(logger, async (ctx: GroupContext) => {
       const event = await activeEventOf(ctx.chat.id);
       const people = await services.participants.list(event.id);
-      await ctx.reply(renderParticipantList(event.name, people), { parse_mode: 'HTML' });
+      await ctx.reply(renderParticipantList(event.name, people, ctx.chatLocale), {
+        parse_mode: 'HTML',
+      });
     }),
   );
 
@@ -194,12 +198,13 @@ export function registerParticipation(bot: Bot<BotContext>, services: Services, 
       const { actor } = actorOf(ctx);
       const event = await activeEventOf(ctx.chat.id);
       await services.events.assertOrganizer(event.id, actor);
-      await ctx.reply('🎲 Confirm the draw in our private chat:', {
+      const d = t(ctx.chatLocale);
+      await ctx.reply(d.draw.confirmInPrivate, {
         reply_markup: {
           inline_keyboard: [
             [
               {
-                text: 'Give Out the Names',
+                text: d.group.giveOutNames,
                 url: `https://t.me/${services.botUsername()}?start=draw_${event.id}`,
               },
             ],

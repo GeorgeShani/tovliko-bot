@@ -4,6 +4,7 @@ import { AiError } from '@/ai/errors.js';
 import { buildInstructions, untrusted } from '@/ai/context-builder.js';
 import { normalizeUrl, validateRecommendations } from '@/ai/gift-advisor/validation.js';
 import { PROFILES } from '@/ai/profiles.js';
+import { researchRequest, withoutRepeats } from '@/ai/gift-advisor/research.js';
 import { giftRecommendationModelSchema, type GiftRecommendation } from '@/ai/schemas/index.js';
 import type { Database } from '@/database/client.js';
 import { aiGiftRecommendations } from '@/database/schema/index.js';
@@ -124,14 +125,17 @@ export class GiftAdvisorService {
     let findings = '';
     let sources: string[] = [];
     if (web) {
+      const request = researchRequest({
+        currency: event.currency,
+        budgetMin,
+        budgetMax,
+        interests: recipientData?.wishlist?.interests ?? [],
+        locale: input.locale ?? 'en',
+        avoidTitles: previous,
+      });
       const research = await this.ai.text(ctx, {
-        instructions: `${instructions}\n\nYou are researching real, currently available gift products. Search the web, then list up to 8 candidate products with store, name, approximate price in ${event.currency}, and URL. Only report what you actually found.`,
-        messages: [
-          {
-            role: 'user',
-            content: `Find gift products within ${formatBudget(budgetMin, budgetMax, event.currency)} for a person with these (anonymous) interests: ${(recipientData?.wishlist?.interests ?? []).join(', ') || 'general'}.`,
-          },
-        ],
+        instructions: `${instructions}\n\n${request.instructions}`,
+        messages: [{ role: 'user', content: request.query }],
         tools: this.ai.webSearchTools(),
         maxSteps: 4,
         ...(input.signal ? { abortSignal: input.signal } : {}),
@@ -182,6 +186,9 @@ export class GiftAdvisorService {
       );
     }
     if (recommendations.length === 0) throw new AiError('INVALID_OUTPUT');
+    // "More ideas" should mean new ideas; keep the answer if everything was a repeat.
+    const unseen = withoutRepeats(recommendations, previous);
+    if (unseen.length > 0) recommendations = unseen;
 
     const retrievedAt = this.now().toISOString();
     const researchSources = sources.map((url) => ({ url, retrievedAt }));

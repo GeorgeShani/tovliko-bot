@@ -45,6 +45,7 @@ export function testAiConfig(over: Partial<AiConfig> = {}): AiConfig {
       ...limits,
     },
     webSearchEnabled: false,
+    economyRouting: false,
     conversationRetentionDays: 30,
     historyMessages: 12,
     summaryTriggerMessages: 30,
@@ -90,6 +91,7 @@ export function createFixture(
     env: {
       DEFAULT_TIMEZONE: 'Asia/Tbilisi',
       DEFAULT_CURRENCY: 'GEL',
+      DEFAULT_LANGUAGE: 'en',
       ANONYMOUS_MAX_PER_HOUR: 10,
       ANONYMOUS_MAX_PER_DAY: 40,
       ANONYMOUS_REPORT_MUTE_THRESHOLD: 3,

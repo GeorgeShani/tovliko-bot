@@ -61,3 +61,12 @@ PLAN.md §38 are added by the milestone that first needs them.
 - `anonymous_blocks` — the blocker refuses further messages from the other side of an assignment.
 - `anonymous_reports` — one per message per reporter; kept after the message is purged so repeated
   reports can mute a sender (`ANONYMOUS_REPORT_MUTE_THRESHOLD`).
+
+## Milestone 11
+
+- `exclusions` — organizer rules: `giver_id` never draws `excluded_recipient_id` (couples are two
+  rows). Both columns reference `(event_id, id)` of `participants`, so a rule can never span events.
+- `events`: `recurring`, `previous_event_id` (self-reference, unique: at most one successor),
+  `exclude_previous_recipients`, `archived_at`.
+- `users.locale` (explicit language choice) and `groups.locale` (language of group posts).
+- Notification type `NEXT_EDITION_READY`.

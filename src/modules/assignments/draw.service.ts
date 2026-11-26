@@ -5,6 +5,7 @@ import {
   eventOrganizers,
   events,
   participants,
+  users,
   type EventRow,
 } from '@/database/schema/index.js';
 import {
@@ -13,6 +14,11 @@ import {
   type RandomInt,
 } from '@/modules/assignments/assignment-generator.js';
 import type { Actor } from '@/modules/events/events.service.js';
+import {
+  DrawImpossibleError,
+  generateConstrainedAssignments,
+} from '@/modules/assignments/constrained-matching.js';
+import { forbiddenPairs } from '@/modules/exclusions/exclusions.service.js';
 import { enqueueNotifications } from '@/modules/notifications/outbox.js';
 import { AppError } from '@/shared/errors.js';
 
@@ -76,8 +82,9 @@ export class DrawService {
 
       // join/leave/remove also lock the event row, so this list cannot change underneath us.
       const people = await tx
-        .select({ id: participants.id, userId: participants.userId })
+        .select({ id: participants.id, userId: participants.userId, name: users.firstName })
         .from(participants)
+        .innerJoin(users, eq(users.id, participants.userId))
         .where(and(eq(participants.eventId, event.id), eq(participants.status, 'ACTIVE')))
         .orderBy(asc(participants.joinedAt));
 
@@ -98,10 +105,36 @@ export class DrawService {
         );
       }
 
-      const pairings = generateAssignments(
-        people.map((p) => p.id),
-        this.random,
-      );
+      const ids = people.map((p) => p.id);
+      const forbidden = await forbiddenPairs(tx, event, ids);
+      let pairings;
+      if (forbidden.length === 0) {
+        pairings = generateAssignments(ids, this.random);
+      } else {
+        try {
+          pairings = generateConstrainedAssignments(ids, forbidden, {
+            ...(this.random ? { random: this.random } : {}),
+          }).pairings;
+        } catch (err) {
+          if (!(err instanceof DrawImpossibleError)) throw err;
+          // Nothing was written: the event stays as it was.
+          const names = people
+            .filter((p) => err.blockedParticipantIds.includes(p.id))
+            .map((p) => p.name);
+          throw new AppError(
+            'INVALID_STATE',
+            [
+              'The exclusions make a fair draw impossible.',
+              names.length ? `Nobody is left for: ${names.join(', ')}.` : '',
+              event.previousEventId && event.excludePreviousRecipients
+                ? "Remove an exclusion or allow last year's pairs again, then try again."
+                : 'Remove an exclusion, then try again.',
+            ]
+              .filter(Boolean)
+              .join(' '),
+          );
+        }
+      }
       await tx.insert(assignments).values(
         pairings.map((p) => ({
           eventId: event.id,

@@ -13,6 +13,7 @@ import {
   enqueueNotifications,
   type EnqueueInput,
 } from '@/modules/notifications/outbox.js';
+import type { ArchiveService } from '@/modules/events/archive.service.js';
 import type { Logger } from '@/shared/logger.js';
 
 const HOUR = 3_600_000;
@@ -37,12 +38,27 @@ export const RECEIPT_AFTER_MS = 12 * HOUR;
 export interface SchedulerHooks {
   /** Called after the scheduler changed an event (e.g. to refresh its dashboard). */
   onEventChanged?: (eventId: string) => Promise<void>;
+  /** Prepares next year's draft of a recurring event (EventsService.createNextEdition). */
+  createNextEdition?: (previousEventId: string) => Promise<EventRow | undefined>;
+  /** Archives finished events and purges old archives (ArchiveService). */
+  archive?: ArchiveService;
+  lifecycle?: {
+    /** Finished events are archived this long after they ended. */
+    archiveAfterDays: number;
+    /** Archived events are deleted this long after archiving. */
+    retentionDays: number;
+    /** Next year's draft appears this many days before the anniversary of the exchange. */
+    nextEditionLeadDays: number;
+  };
 }
 
 export interface TickResult {
   closed: number;
   completed: number;
   enqueued: number;
+  archived: number;
+  editions: number;
+  purged: number;
 }
 
 /** A reminder is due once its time has come, unless it is older than the grace period. */
@@ -98,12 +114,71 @@ export class ReminderScheduler {
     const closed = await this.closeExpiredRegistrations();
     const completed = await this.completeFinishedEvents();
     const enqueued = (await this.registrationReminders()) + (await this.exchangeReminders());
-    for (const id of [...closed, ...completed]) {
+    const editions = await this.prepareNextEditions();
+    const { archived, purged } = await this.archiveAndPurge();
+    for (const id of [...closed, ...completed, ...editions]) {
       await this.hooks
         .onEventChanged?.(id)
         .catch((err: unknown) => this.logger.warn({ err, eventId: id }, 'Post-change hook failed'));
     }
-    return { closed: closed.length, completed: completed.length, enqueued };
+    return {
+      closed: closed.length,
+      completed: completed.length,
+      enqueued,
+      archived,
+      editions: editions.length,
+      purged,
+    };
+  }
+
+  /** Recurring events get next year's draft a while before the anniversary. */
+  private async prepareNextEditions(): Promise<string[]> {
+    const { createNextEdition, lifecycle } = this.hooks;
+    if (!createNextEdition || !lifecycle) return [];
+    const now = this.now().getTime();
+    // exchange + 1 year - lead <= now, and not ancient (within two years).
+    const latestExchange = new Date(now - 365 * DAY + lifecycle.nextEditionLeadDays * DAY);
+    const due = await this.db
+      .select({ id: events.id })
+      .from(events)
+      .where(
+        this.scoped(
+          eq(events.recurring, true),
+          inArray(events.status, ['COMPLETED', 'ARCHIVED']),
+          lte(events.exchangeDate, latestExchange),
+          gt(events.exchangeDate, new Date(now - 2 * 365 * DAY)),
+          sql`not exists (select 1 from events successor where successor.previous_event_id = ${events.id})`,
+        ),
+      );
+    const created: string[] = [];
+    for (const { id } of due) {
+      try {
+        const next = await createNextEdition(id);
+        if (next) {
+          created.push(next.id);
+          this.logger.info({ eventId: next.id, previousEventId: id }, 'Next edition prepared');
+        }
+      } catch (err) {
+        this.logger.warn({ err, eventId: id }, 'Could not prepare next edition');
+      }
+    }
+    return created;
+  }
+
+  private async archiveAndPurge(): Promise<{ archived: number; purged: number }> {
+    const { archive, lifecycle } = this.hooks;
+    if (!archive || !lifecycle) return { archived: 0, purged: 0 };
+    const groupIds = this.scope.groupIds;
+    const archived = await archive.archiveFinished(
+      this.now(),
+      lifecycle.archiveAfterDays,
+      groupIds,
+    );
+    const purged = await archive.purgeArchived(this.now(), lifecycle.retentionDays, groupIds);
+    if (archived.length || purged) {
+      this.logger.info({ archived: archived.length, purged }, 'Event archive maintenance');
+    }
+    return { archived: archived.length, purged };
   }
 
   /** Registration closes by itself at the deadline; group and organizers are told. */

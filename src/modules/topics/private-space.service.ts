@@ -8,6 +8,7 @@ import {
   type MessageView,
 } from '@/modules/dashboards/chat-gateway.js';
 import { renderPrivateDashboard } from '@/modules/topics/private-views.js';
+import { resolveLocale } from '@/i18n/index.js';
 import { AppError } from '@/shared/errors.js';
 import type { Logger } from '@/shared/logger.js';
 
@@ -52,6 +53,8 @@ export class PrivateSpaceService {
 
   /** Build the personal dashboard for a participant (never shows their own Santa). */
   async renderDashboard(eventId: string, userId: string): Promise<MessageView> {
+    const [user] = await this.db.select().from(users).where(eq(users.id, userId));
+    const locale = resolveLocale(user);
     const [membership] = await this.db
       .select({ id: participants.id })
       .from(participants)
@@ -72,10 +75,11 @@ export class PrivateSpaceService {
         incomingStatus: await this.assignments.incomingGiftStatus(eventId, userId),
         showAi: this.showAi(),
         showAnonymous: mine.event.anonymousMessagingEnabled,
+        locale,
       });
     }
     const [event] = await this.db.select().from(events).where(eq(events.id, eventId));
-    return renderPrivateDashboard({ event: event! });
+    return renderPrivateDashboard({ event: event!, locale });
   }
 
   /** Which event a topic belongs to, for routing AI messages written inside it. */

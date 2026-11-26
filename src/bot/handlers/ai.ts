@@ -9,7 +9,8 @@ import { TelegramStreamWriter } from '@/integrations/telegram/streaming.js';
 import type { MessageView } from '@/modules/dashboards/chat-gateway.js';
 import type { Actor } from '@/modules/events/events.service.js';
 import { renderStatus } from '@/modules/monitoring/monitoring.service.js';
-import { PRIVATE_PATTERNS } from '@/modules/topics/private-views.js';
+import { PRIVATE_PATTERNS, renderLanguagePicker } from '@/modules/topics/private-views.js';
+import { t, translateError, type Locale } from '@/i18n/index.js';
 import { AppError } from '@/shared/errors.js';
 import { escapeHtml } from '@/shared/html.js';
 import type { Logger } from '@/shared/logger.js';
@@ -17,18 +18,7 @@ import type { Services } from '@/services.js';
 import type { BotContext } from '@/bot/context.js';
 import { guarded } from '@/bot/handlers/errors.js';
 
-export const PRIVACY_TEXT = [
-  '🔒 <b>AI features & your privacy</b>',
-  '',
-  'Tovliko can use an AI model (OpenAI) to answer questions, suggest gifts and help with wishlists. These features are optional.',
-  '',
-  '<b>What is sent to the AI provider:</b> your message, your event budget and dates, and — only if you have turned AI on — wishlist details (interests, preferences, items) needed for the task.',
-  '<b>What is not sent:</b> names, usernames or Telegram ids of other people, who has whom, or any database records.',
-  '',
-  'If someone is your recipient, their wishlist is shared with AI only if <i>they</i> allowed AI too. Your recent AI chat is kept for a limited time; /reset_ai clears it.',
-  '',
-  'Without AI everything else keeps working. You can change your choice any time in /settings.',
-].join('\n');
+export const PRIVACY_TEXT = t('en').ai.privacy;
 
 const activeRuns = new Map<number, AbortController>();
 
@@ -40,25 +30,27 @@ export function cancelAiRun(chatId: number): boolean {
   return true;
 }
 
-export function renderConsentCard(): MessageView {
+export function renderConsentCard(locale: Locale = 'en'): MessageView {
+  const a = t(locale).ai;
   return {
-    text: `${PRIVACY_TEXT}\n\nTurn on AI features?`,
+    text: `${a.privacy}\n\n${a.turnOnQuestion}`,
     buttons: [
       [
-        { text: '✅ I agree', callbackData: 'ai:yes' },
-        { text: '❌ No thanks', callbackData: 'ai:no' },
+        { text: a.agree, callbackData: 'ai:yes' },
+        { text: a.noThanks, callbackData: 'ai:no' },
       ],
     ],
   };
 }
 
-export function renderPendingCard(view: PendingView): MessageView {
+export function renderPendingCard(view: PendingView, locale: Locale = 'en'): MessageView {
+  const m = t(locale);
   return {
-    text: `☃️ <b>Here's what I understood:</b>\n\n${escapeHtml(view.preview)}`,
+    text: m.ai.understood(escapeHtml(view.preview)),
     buttons: [
       [
-        { text: '✅ Confirm', callbackData: `pa:${view.id}:ok` },
-        { text: '❌ Cancel', callbackData: `pa:${view.id}:no` },
+        { text: m.common.confirm, callbackData: `pa:${view.id}:ok` },
+        { text: m.common.cancel, callbackData: `pa:${view.id}:no` },
       ],
     ],
   };
@@ -81,30 +73,31 @@ export function registerAiHandlers(bot: Bot<BotContext>, services: Services, log
     if (!ctx.dbUser) throw new AppError('FORBIDDEN', 'I could not identify you.');
     return { userId: ctx.dbUser.id, telegramId: ctx.dbUser.telegramId };
   };
-  const localeOf = (ctx: BotContext): 'en' | 'ka' =>
-    ctx.dbUser?.languageCode === 'ka' ? 'ka' : 'en';
+  const localeOf = (ctx: BotContext): Locale => ctx.locale;
   const reply = (ctx: BotContext, view: MessageView) =>
     ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: toKeyboard(view) });
 
   /** Present any AI failure to the user kindly; unexpected ones are logged, not shown. */
   async function reportError(ctx: BotContext, err: unknown): Promise<void> {
     if (err instanceof AiError) {
-      if (err.code === 'NO_CONSENT') await reply(ctx, renderConsentCard());
-      else if (err.code !== 'CANCELLED') await ctx.reply(err.userMessage).catch(() => undefined);
+      if (err.code === 'NO_CONSENT') await reply(ctx, renderConsentCard(ctx.locale));
+      else if (err.code !== 'CANCELLED') {
+        await ctx.reply(translateError(err.userMessage, ctx.locale)).catch(() => undefined);
+      }
       return;
     }
     if (err instanceof AppError) {
-      await ctx.reply(`☃️ ${err.message}`).catch(() => undefined);
+      await ctx.reply(`☃️ ${translateError(err.message, ctx.locale)}`).catch(() => undefined);
       return;
     }
     logger.error({ err }, 'AI handler failed');
-    await ctx.reply(AI_FALLBACK_MESSAGE).catch(() => undefined);
+    await ctx.reply(translateError(AI_FALLBACK_MESSAGE, ctx.locale)).catch(() => undefined);
   }
 
   async function sendPendingCards(ctx: BotContext, actor: Actor, ids: string[]): Promise<void> {
     for (const id of ids) {
       const view = await services.pending.describe({ actor, id });
-      if (view) await reply(ctx, renderPendingCard(view));
+      if (view) await reply(ctx, renderPendingCard(view, ctx.locale));
     }
   }
 
@@ -140,7 +133,7 @@ export function registerAiHandlers(bot: Bot<BotContext>, services: Services, log
   /** One assistant turn: streamed in private chats, a single reply in groups. */
   async function runAssistant(ctx: BotContext, text: string): Promise<void> {
     if (!services.ai.isEnabled()) {
-      await ctx.reply(AI_FALLBACK_MESSAGE);
+      await ctx.reply(translateError(AI_FALLBACK_MESSAGE, ctx.locale));
       return;
     }
     const scope = await buildScope(ctx);
@@ -178,10 +171,10 @@ export function registerAiHandlers(bot: Bot<BotContext>, services: Services, log
       await sendPendingCards(ctx, actor, turn.pendingActionIds);
     } catch (err) {
       if (writer && writer.fullText && err instanceof AiError && err.code !== 'CANCELLED') {
-        await writer.fail('… (I got interrupted — please try again.)');
+        await writer.fail(t(ctx.locale).ai.interrupted);
       } else if (writer && err instanceof AiError && err.code === 'CANCELLED') {
         await writer.finish().catch(() => undefined);
-        await ctx.reply('Cancelled.').catch(() => undefined);
+        await ctx.reply(t(ctx.locale).ai.cancelledShort).catch(() => undefined);
       } else {
         await reportError(ctx, err);
       }
@@ -192,21 +185,23 @@ export function registerAiHandlers(bot: Bot<BotContext>, services: Services, log
 
   // ---- consent, settings, privacy ------------------------------------------------------
 
-  bot.command('privacy', (ctx) => ctx.reply(PRIVACY_TEXT, { parse_mode: 'HTML' }));
+  bot.command('privacy', (ctx) => ctx.reply(t(ctx.locale).ai.privacy, { parse_mode: 'HTML' }));
 
   priv.command(
     'settings',
     guarded(logger, async (ctx) => {
       const user = ctx.dbUser!;
       const on = user.aiEnabled && Boolean(user.aiDataConsentAt);
+      const m = t(ctx.locale);
       await reply(ctx, {
-        text: `⚙️ <b>Settings</b>\n\n🤖 AI features: <b>${on ? 'on' : 'off'}</b>\n\nAI is optional. Secret Santa works fully without it.`,
+        text: `${m.ai.settings(on)}\n${m.ai.languageLine(m.language.name)}`,
         buttons: [
           [
             on
-              ? { text: '🔕 Turn AI off', callbackData: 'ai:off' }
-              : { text: '✨ Turn AI on', callbackData: 'ai:on' },
+              ? { text: m.ai.turnOff, callbackData: 'ai:off' }
+              : { text: m.ai.turnOn, callbackData: 'ai:on' },
           ],
+          [{ text: '🌐 English / ქართული', callbackData: 'ai:lang' }],
         ],
       });
     }),
@@ -220,18 +215,22 @@ export function registerAiHandlers(bot: Bot<BotContext>, services: Services, log
       if (choice === 'on') {
         // Turning AI on requires seeing the notice first.
         await ctx.answerCallbackQuery();
-        await reply(ctx, renderConsentCard());
+        await reply(ctx, renderConsentCard(ctx.locale));
         return;
       }
+      if (choice === 'lang') {
+        await ctx.answerCallbackQuery();
+        const picker = renderLanguagePicker('user');
+        await ctx.reply(picker.text, { reply_markup: toKeyboard(picker) });
+        return;
+      }
+      const a = t(ctx.locale).ai;
       await services.users.setAiConsent(actor.userId, choice === 'yes');
-      await ctx.answerCallbackQuery({ text: choice === 'yes' ? 'AI is on ✨' : 'AI is off' });
+      await ctx.answerCallbackQuery({ text: choice === 'yes' ? a.isOn : a.isOff });
       await ctx
-        .editMessageText(
-          choice === 'yes'
-            ? '✅ AI features are on. Ask me anything, or tap ✨ in your event space.'
-            : '👍 AI features are off. Everything else works as usual. You can change this in /settings.',
-          { reply_markup: { inline_keyboard: [] } },
-        )
+        .editMessageText(choice === 'yes' ? a.onText : a.offText, {
+          reply_markup: { inline_keyboard: [] },
+        })
         .catch(() => undefined);
     }),
   );
@@ -242,7 +241,7 @@ export function registerAiHandlers(bot: Bot<BotContext>, services: Services, log
       const user = ctx.dbUser!;
       const threadId = ctx.msg.is_topic_message ? ctx.msg.message_thread_id : null;
       await services.conversations.reset({ userId: user.id, chatId: ctx.chat.id, threadId });
-      await ctx.reply('☃️ Done — I have forgotten our AI conversation here.');
+      await ctx.reply(t(ctx.locale).ai.reset);
     }),
   );
 
@@ -275,17 +274,13 @@ export function registerAiHandlers(bot: Bot<BotContext>, services: Services, log
 
   priv.command('ask', async (ctx) => {
     const text = askText(ctx);
-    if (!text)
-      return void (await ctx.reply('☃️ Ask me anything, e.g. "When is our gift exchange?"'));
+    if (!text) return void (await ctx.reply(t(ctx.locale).ai.askHint));
     await runAssistant(ctx, text);
   });
 
   groups.command('ask', async (ctx) => {
     const text = askText(ctx);
-    if (!text)
-      return void (await ctx.reply(
-        '☃️ Ask me about our Secret Santa, e.g. /ask when is the exchange?',
-      ));
+    if (!text) return void (await ctx.reply(t(ctx.chatLocale).ai.askGroupHint));
     await runAssistant(ctx, text);
   });
 
@@ -314,13 +309,13 @@ export function registerAiHandlers(bot: Bot<BotContext>, services: Services, log
       };
       if (choice === 'no') {
         await services.pending.cancel({ actor, id: id! });
-        await ctx.answerCallbackQuery({ text: 'Cancelled' });
-        await finish('❌ Cancelled. Nothing was changed.');
+        await ctx.answerCallbackQuery({ text: t(ctx.locale).ai.cancelledShort });
+        await finish(t(ctx.locale).ai.pendingCancelled);
         return;
       }
       const { message } = await services.pending.confirm({ actor, id: id! });
-      await ctx.answerCallbackQuery({ text: 'Done ✅' });
-      await finish(`✅ ${message}`);
+      await ctx.answerCallbackQuery({ text: t(ctx.locale).common.done });
+      await finish(`✅ ${translateError(message, ctx.locale)}`);
     }),
   );
 
@@ -330,11 +325,10 @@ export function registerAiHandlers(bot: Bot<BotContext>, services: Services, log
     'giftideas',
     guarded(logger, async (ctx) => {
       const events = await services.privateSpace.listEvents(actorOf(ctx).userId);
-      if (events.length === 0)
-        return void (await ctx.reply("You're not part of a running event yet."));
+      if (events.length === 0) return void (await ctx.reply(t(ctx.locale).private.notRunning));
       if (events.length === 1) return void (await advise(ctx, events[0]!.eventId, 'fresh'));
       await reply(ctx, {
-        text: '☃️ <b>Gift ideas for which event?</b>',
+        text: t(ctx.locale).ai.giftIdeasWhich,
         buttons: events.map((e) => [
           { text: `🎄 ${e.name.slice(0, 40)}`, callbackData: `ga:${e.eventId}:new` },
         ]),
@@ -343,7 +337,9 @@ export function registerAiHandlers(bot: Bot<BotContext>, services: Services, log
   );
 
   async function advise(ctx: BotContext, eventId: string, mode: AdvisorMode): Promise<void> {
-    if (!services.ai.isEnabled()) return void (await ctx.reply(AI_FALLBACK_MESSAGE));
+    if (!services.ai.isEnabled()) {
+      return void (await ctx.reply(translateError(AI_FALLBACK_MESSAGE, ctx.locale)));
+    }
     const actor = actorOf(ctx);
     await ctx.replyWithChatAction('typing').catch(() => undefined);
     try {
@@ -357,7 +353,10 @@ export function registerAiHandlers(bot: Bot<BotContext>, services: Services, log
       await services.privateSpace.sendToSpace(
         eventId,
         actor.userId,
-        renderRecommendations(eventId, result, { webAvailable: result.webAvailable }),
+        renderRecommendations(eventId, result, {
+          webAvailable: result.webAvailable,
+          locale: ctx.locale,
+        }),
       );
     } catch (err) {
       await reportError(ctx, err);
@@ -366,7 +365,7 @@ export function registerAiHandlers(bot: Bot<BotContext>, services: Services, log
 
   priv.callbackQuery(PRIVATE_PATTERNS.giftAdvisor, async (ctx) => {
     const [, eventId, action] = ctx.match as unknown as string[];
-    await ctx.answerCallbackQuery({ text: 'Thinking… ✨' }).catch(() => undefined);
+    await ctx.answerCallbackQuery({ text: t(ctx.locale).ai.thinking }).catch(() => undefined);
     await advise(ctx, eventId!, MODE_BY_ACTION[action!] ?? 'fresh');
   });
 

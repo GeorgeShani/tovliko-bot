@@ -3,7 +3,9 @@ import { buildInstructions, buildMessages } from '@/ai/context-builder.js';
 import type { AiConversationService } from '@/ai/memory/conversation.service.js';
 import { PROFILES, type ProfileId } from '@/ai/profiles.js';
 import { selectTools } from '@/ai/tools/registry.js';
+import { routeModel } from '@/ai/routing.js';
 import type { AiScope, ToolDeps } from '@/ai/tools/types.js';
+import { translateError } from '@/i18n/index.js';
 import type { Logger } from '@/shared/logger.js';
 
 export interface AssistantTurn {
@@ -77,7 +79,7 @@ export class AssistantService {
       eventId: scope.eventId ?? null,
       conversationId: conversation?.id ?? null,
       assistantType: profile.assistantType,
-      model: profile.model,
+      model: routeModel(profile, text, { enabled: this.ai.config.economyRouting }),
     };
     const result = await this.ai.stream(
       ctx,
@@ -93,7 +95,8 @@ export class AssistantService {
     );
 
     const reply =
-      result.text.trim() || (scope.pendingActionIds.length > 0 ? PENDING_FALLBACK : '☃️ …');
+      result.text.trim() ||
+      (scope.pendingActionIds.length > 0 ? translateError(PENDING_FALLBACK, scope.locale) : '☃️ …');
     if (conversation) {
       await this.conversations.append(conversation.id, [
         { role: 'user', text },

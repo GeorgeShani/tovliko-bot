@@ -5,6 +5,8 @@ import { botSessions } from '@/database/schema/index.js';
 export interface SessionData {
   /** Preferred UI language; set from the Telegram user and overridable in /settings. */
   language?: 'en' | 'ka';
+  /** Organizer adding an exclusion: picks made so far (private chat). */
+  exclusion?: { eventId: string; first?: string; second?: string };
 }
 
 /**

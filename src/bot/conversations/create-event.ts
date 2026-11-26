@@ -1,14 +1,14 @@
 import { InlineKeyboard } from 'grammy';
+import { formatDateIn, t, translateError, type Locale } from '@/i18n/index.js';
 import { escapeHtml } from '@/shared/html.js';
 import { AppError } from '@/shared/errors.js';
 import { formatBudget } from '@/shared/money.js';
-import { formatDate } from '@/shared/time.js';
 import { renderPanel } from '@/modules/events/event-panel-view.js';
 import type { Actor } from '@/modules/events/events.service.js';
 import type { Services } from '@/services.js';
 import type { BotConversation, ConvContext } from '@/bot/context.js';
 import { toKeyboard } from '@/integrations/telegram/gateway.js';
-import { ask, parsers } from '@/bot/conversations/ask.js';
+import { ask, parsersFor } from '@/bot/conversations/ask.js';
 
 export const CREATE_EVENT_CONVERSATION = 'createEvent';
 
@@ -23,7 +23,12 @@ export function createEventWizard(services: Services) {
     ctx: ConvContext,
     groupChatId: number,
     actor: Actor,
+    locale: Locale = 'en',
   ): Promise<void> {
+    const m = t(locale);
+    const w = m.wizard;
+    const parsers = parsersFor(locale);
+    const opt = { locale };
     const defaults = await conversation.external(async () => {
       const group = await services.groups.getByChatId(groupChatId);
       return group
@@ -31,89 +36,84 @@ export function createEventWizard(services: Services) {
         : null;
     });
     if (!defaults) {
-      await ctx.reply('☃️ I am no longer in that group.');
+      await ctx.reply(w.groupGone);
       return;
     }
 
-    await ctx.reply(
-      `☃️ Let's set up a Secret Santa for <b>${escapeHtml(defaults.title)}</b>!\nSend /cancel at any time to stop.`,
-      { parse_mode: 'HTML' },
-    );
+    await ctx.reply(w.intro(escapeHtml(defaults.title)), { parse_mode: 'HTML' });
 
-    const name = (await ask(conversation, ctx, 'What should the event be called?', parsers.name))!;
-    const description = await ask(
+    const name = (await ask(conversation, ctx, w.askName, parsers.name, opt))!;
+    const description = await ask(conversation, ctx, w.askDescription, parsers.description, {
+      ...opt,
+      skippable: true,
+    });
+    const budgetMinMinor = (await ask(conversation, ctx, w.askMin, parsers.amount, opt))!;
+    const budgetMaxMinor = (await ask(
       conversation,
       ctx,
-      'Add a short description?',
-      parsers.description,
-      { skippable: true },
-    );
-    const budgetMinMinor = (await ask(
-      conversation,
-      ctx,
-      'Minimum gift budget? (just the number, e.g. 50)',
-      parsers.amount,
+      w.askMax,
+      (text) => {
+        const parsed = parsers.amount(text);
+        return parsed.ok && parsed.value < budgetMinMinor
+          ? { ok: false, error: w.maxBelowMin }
+          : parsed;
+      },
+      opt,
     ))!;
-    const budgetMaxMinor = (await ask(conversation, ctx, 'Maximum gift budget?', (text) => {
-      const parsed = parsers.amount(text);
-      return parsed.ok && parsed.value < budgetMinMinor
-        ? { ok: false, error: 'The maximum cannot be below the minimum.' }
-        : parsed;
-    }))!;
     const currency =
-      (await ask(conversation, ctx, `Currency? (default ${defaults.currency})`, parsers.currency, {
+      (await ask(conversation, ctx, w.askCurrency(defaults.currency), parsers.currency, {
+        ...opt,
         skippable: true,
       })) ?? defaults.currency;
     const timezone =
-      (await ask(
-        conversation,
-        ctx,
-        `Event time zone? (default ${defaults.timezone})`,
-        parsers.timezone,
-        { skippable: true },
-      )) ?? defaults.timezone;
+      (await ask(conversation, ctx, w.askTimezone(defaults.timezone), parsers.timezone, {
+        ...opt,
+        skippable: true,
+      })) ?? defaults.timezone;
     const registrationDeadline = (await ask(
       conversation,
       ctx,
-      'Registration deadline? (YYYY-MM-DD)',
+      w.askDeadline,
       parsers.endOfDay(timezone),
+      opt,
     ))!;
     const exchangeDate = (await ask(
       conversation,
       ctx,
-      'Gift exchange date? (YYYY-MM-DD)',
+      w.askExchange,
       parsers.endOfDay(timezone),
+      opt,
     ))!;
     const maxParticipants = await ask(
       conversation,
       ctx,
-      'Maximum number of participants?',
+      w.askMaxParticipants,
       parsers.positiveInt,
-      { skippable: true },
+      { ...opt, skippable: true },
     );
 
     const summary = [
-      '📝 <b>Here is your event</b>',
+      w.summaryTitle,
       '',
-      `Name: ${escapeHtml(name)}`,
-      ...(description ? [`Description: ${escapeHtml(description)}`] : []),
-      `Budget: ${escapeHtml(formatBudget(budgetMinMinor, budgetMaxMinor, currency))}`,
-      `Registration closes: ${formatDate(registrationDeadline, timezone)}`,
-      `Gift exchange: ${formatDate(exchangeDate, timezone)}`,
-      `Time zone: ${escapeHtml(timezone)}`,
-      `Participant limit: ${maxParticipants ?? 'none'}`,
+      m.event.name(escapeHtml(name)),
+      ...(description ? [m.event.description(escapeHtml(description))] : []),
+      m.event.budget(escapeHtml(formatBudget(budgetMinMinor, budgetMaxMinor, currency))),
+      m.event.registrationCloses(formatDateIn(locale, registrationDeadline, timezone)),
+      m.event.exchange(formatDateIn(locale, exchangeDate, timezone)),
+      m.event.timezone(escapeHtml(timezone)),
+      m.event.participantLimit(String(maxParticipants ?? m.common.none)),
       '',
-      'Publish it to the group?',
+      w.publishQuestion,
     ].join('\n');
     await ctx.reply(summary, {
       parse_mode: 'HTML',
-      reply_markup: new InlineKeyboard().text('✅ Publish', 'wz:ok').text('❌ Cancel', 'wz:no'),
+      reply_markup: new InlineKeyboard().text(w.publish, 'wz:ok').text(m.common.cancel, 'wz:no'),
     });
 
     const choice = await conversation.waitForCallbackQuery(/^wz:(ok|no)$/);
     await choice.answerCallbackQuery();
     if (choice.callbackQuery.data === 'wz:no') {
-      await ctx.reply('Cancelled. Nothing was created.');
+      await ctx.reply(w.nothingCreated);
       return;
     }
 
@@ -137,10 +137,12 @@ export function createEventWizard(services: Services) {
         await services.dashboards.refresh(event.id);
         return {
           ok: true as const,
-          panel: renderPanel(event, await services.participants.stats(event.id), {
-            available: services.ai.isEnabled(),
-            webAvailable: services.ai.webSearchAvailable,
-          }),
+          panel: renderPanel(
+            event,
+            await services.participants.stats(event.id),
+            { available: services.ai.isEnabled(), webAvailable: services.ai.webSearchAvailable },
+            { locale, exclusions: 0 },
+          ),
         };
       } catch (err) {
         if (err instanceof AppError) return { ok: false as const, error: err.message };
@@ -149,12 +151,10 @@ export function createEventWizard(services: Services) {
     });
 
     if (!result.ok) {
-      await ctx.reply(`☃️ I couldn't create the event: ${result.error}`);
+      await ctx.reply(w.createFailed(translateError(result.error, locale)));
       return;
     }
-    await ctx.reply(
-      '🎉 Published! The dashboard is now in the group. Open registration when ready:',
-    );
+    await ctx.reply(w.published);
     await ctx.reply(result.panel.text, {
       parse_mode: 'HTML',
       reply_markup: toKeyboard(result.panel),

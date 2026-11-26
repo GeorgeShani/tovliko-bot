@@ -34,6 +34,10 @@ const base: EventRow = {
   createdAt: new Date(),
   updatedAt: new Date(),
   completedAt: null,
+  archivedAt: null,
+  recurring: false,
+  previousEventId: null,
+  excludePreviousRecipients: true,
 };
 
 const dashboard = (status: EventRow['status'], count = 4) =>

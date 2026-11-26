@@ -1,8 +1,9 @@
+import { t, type Locale } from '@/i18n/index.js';
 import type { ParticipantSummary } from '@/modules/participants/participants.service.js';
 import { escapeHtml } from '@/shared/html.js';
 
-export const JOINED_ALERT =
-  "🎉 You're officially participating! Tap 💬 Open Private Space so I can reach you privately.";
+/** @deprecated use `t(locale).participants.joinedAlert` */
+export const JOINED_ALERT = t('en').participants.joinedAlert;
 
 /** Telegram limits callback alerts to 200 characters. */
 const ALERT_LIMIT = 200;
@@ -11,21 +12,26 @@ const ALERT_LIMIT = 200;
 export function renderParticipantList(
   eventName: string,
   people: Pick<ParticipantSummary, 'firstName'>[],
+  locale: Locale = 'en',
 ): string {
+  const m = t(locale);
   const shown = people.slice(0, 50);
   const lines = shown.map((p, i) => `${i + 1}. ${escapeHtml(p.firstName)}`);
   const more = people.length - shown.length;
   return [
-    `👥 <b>${escapeHtml(eventName)}</b> — ${people.length} participant${people.length === 1 ? '' : 's'}`,
+    m.participants.listTitle(escapeHtml(eventName), people.length),
     '',
-    ...(lines.length > 0 ? lines : ['Nobody has joined yet.']),
-    ...(more > 0 ? [`…and ${more} more`] : []),
+    ...(lines.length > 0 ? lines : [m.participants.nobody]),
+    ...(more > 0 ? [m.common.andMore(more)] : []),
   ].join('\n');
 }
 
 /** Compact plain-text list that fits a callback alert. */
-export function participantsAlert(people: Pick<ParticipantSummary, 'firstName'>[]): string {
-  if (people.length === 0) return '👥 Nobody has joined yet.';
+export function participantsAlert(
+  people: Pick<ParticipantSummary, 'firstName'>[],
+  locale: Locale = 'en',
+): string {
+  if (people.length === 0) return t(locale).participants.alertNobody;
   const head = `👥 ${people.length}: `;
   let text = head;
   for (let i = 0; i < people.length; i++) {

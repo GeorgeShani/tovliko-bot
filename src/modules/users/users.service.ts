@@ -1,6 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import type { Database } from '@/database/client.js';
 import { users, type UserRow } from '@/database/schema/index.js';
+import type { Locale } from '@/i18n/index.js';
 
 export interface TelegramProfile {
   telegramId: number;
@@ -69,6 +70,14 @@ export class UsersService {
       .from(users)
       .where(eq(users.id, userId));
     return Boolean(row?.aiEnabled && row.consent);
+  }
+
+  /** Explicit language choice (/language). */
+  async setLocale(userId: string, locale: Locale): Promise<void> {
+    await this.db
+      .update(users)
+      .set({ locale, updatedAt: sql`now()` })
+      .where(eq(users.id, userId));
   }
 
   async markPrivateChatBlocked(telegramId: number): Promise<void> {

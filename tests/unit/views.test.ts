@@ -25,6 +25,10 @@ const event: EventRow = {
   createdAt: new Date(),
   updatedAt: new Date(),
   completedAt: null,
+  archivedAt: null,
+  recurring: false,
+  previousEventId: null,
+  excludePreviousRecipients: true,
 };
 
 describe('group dashboard view', () => {
@@ -83,6 +87,12 @@ describe('organizer panel', () => {
     expect(labels('DRAFT')).toContain('▶️ Open registration');
     expect(labels('REGISTRATION_OPEN')).toContain('⏸ Close registration');
     expect(labels('REGISTRATION_CLOSED')).toContain('▶️ Reopen registration');
-    expect(labels('CANCELLED')).toEqual([]);
+    // A cancelled event can only be archived.
+    expect(labels('CANCELLED')).toEqual(['🗄 Archive event']);
+    expect(labels('COMPLETED')).toEqual(
+      expect.arrayContaining(["🎄 Start next year's event", '🗄 Archive event']),
+    );
+    expect(labels('REGISTRATION_OPEN')).toContain('🚫 Exclusions');
+    expect(labels('DRAW_COMPLETED')).not.toContain('🚫 Exclusions');
   });
 });

@@ -27,6 +27,8 @@ export interface AiConfig {
     maxWebSearchesPerUserPerDay: number;
   };
   webSearchEnabled: boolean;
+  /** Send short, simple chat questions to the economical (structured) model. */
+  economyRouting: boolean;
   conversationRetentionDays: number;
   historyMessages: number;
   summaryTriggerMessages: number;
@@ -71,6 +73,7 @@ export function buildAiConfig(env: Env): AiConfig {
       maxWebSearchesPerUserPerDay: env.AI_MAX_WEB_SEARCHES_PER_USER_PER_DAY,
     },
     webSearchEnabled: env.AI_WEB_SEARCH_ENABLED,
+    economyRouting: env.AI_ECONOMY_ROUTING,
     conversationRetentionDays: env.AI_CONVERSATION_RETENTION_DAYS,
     historyMessages: env.AI_HISTORY_MESSAGES,
     summaryTriggerMessages: env.AI_SUMMARY_TRIGGER_MESSAGES,

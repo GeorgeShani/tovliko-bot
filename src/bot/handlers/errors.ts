@@ -1,3 +1,4 @@
+import { t, translateError } from '@/i18n/index.js';
 import { AppError } from '@/shared/errors.js';
 import type { Logger } from '@/shared/logger.js';
 import type { BotContext } from '@/bot/context.js';
@@ -12,15 +13,18 @@ export function guarded<C extends BotContext>(
       await handler(ctx);
     } catch (err) {
       if (err instanceof AppError) {
+        // Callback alerts are private to the clicker; replies are seen by the chat.
         if (ctx.callbackQuery) {
-          await ctx.answerCallbackQuery({ text: err.message, show_alert: true }).catch(() => {});
+          const text = translateError(err.message, ctx.locale ?? 'en').slice(0, 200);
+          await ctx.answerCallbackQuery({ text, show_alert: true }).catch(() => {});
         } else {
-          await ctx.reply(`☃️ ${err.message}`).catch(() => {});
+          const text = translateError(err.message, ctx.chatLocale ?? 'en');
+          await ctx.reply(`☃️ ${text}`).catch(() => {});
         }
         return;
       }
       logger.error({ err, updateId: ctx.update.update_id }, 'Handler failed');
-      const text = '☃️ Something went wrong. Please try again in a moment.';
+      const text = t(ctx.locale ?? 'en').common.somethingWrong;
       if (ctx.callbackQuery) await ctx.answerCallbackQuery({ text }).catch(() => {});
       else await ctx.reply(text).catch(() => {});
     }

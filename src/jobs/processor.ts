@@ -1,6 +1,13 @@
 import { eq, sql } from 'drizzle-orm';
 import type { Database } from '@/database/client.js';
-import { events, notificationJobs, users, type NotificationType } from '@/database/schema/index.js';
+import {
+  events,
+  groups,
+  notificationJobs,
+  users,
+  type NotificationType,
+} from '@/database/schema/index.js';
+import { isLocale, resolveLocale, type Locale } from '@/i18n/index.js';
 import { GatewayError, type ChatGateway } from '@/modules/dashboards/chat-gateway.js';
 import { renderNotification } from '@/modules/notifications/templates.js';
 import type { Logger } from '@/shared/logger.js';
@@ -42,6 +49,7 @@ export class NotificationProcessor {
   private readonly sendDelayMs: number;
   private timer: NodeJS.Timeout | undefined;
   private running = false;
+  private stopped = false;
 
   constructor(
     private readonly db: Database,
@@ -55,21 +63,37 @@ export class NotificationProcessor {
     this.sendDelayMs = options.sendDelayMs ?? 40;
   }
 
-  start(intervalMs: number): void {
-    this.timer = setInterval(() => {
-      if (this.running) return;
+  /**
+   * Poll every `intervalMs` while there is work; when the queue is empty the
+   * delay doubles up to `maxIdleMs`, so an idle bot barely touches the
+   * database (PLAN.md §48 operational cost).
+   */
+  start(intervalMs: number, maxIdleMs = Math.max(intervalMs, 30_000)): void {
+    this.stopped = false;
+    let delay = intervalMs;
+    const loop = () => {
+      if (this.stopped) return;
       this.running = true;
       this.tick()
-        .catch((err: unknown) => this.logger.error({ err }, 'Notification tick failed'))
+        .then((handled) => {
+          delay = handled > 0 ? intervalMs : Math.min(delay * 2, maxIdleMs);
+        })
+        .catch((err: unknown) => {
+          delay = intervalMs;
+          this.logger.error({ err }, 'Notification tick failed');
+        })
         .finally(() => {
           this.running = false;
+          if (!this.stopped) this.timer = setTimeout(loop, delay);
         });
-    }, intervalMs);
+    };
+    this.timer = setTimeout(loop, intervalMs);
   }
 
   /** Stop polling and wait for the current batch (if any) to finish. */
   async stop(): Promise<void> {
-    if (this.timer) clearInterval(this.timer);
+    this.stopped = true;
+    if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
     while (this.running) await new Promise((r) => setTimeout(r, 50));
   }
@@ -104,6 +128,7 @@ export class NotificationProcessor {
     // Resolve the destination: a user's private chat, or a group chat.
     let chatId: number;
     let userId: string | null = null;
+    let locale: Locale = 'en';
     if (job.user_id) {
       const [user] = await this.db.select().from(users).where(eq(users.id, job.user_id));
       if (!user) return this.finish(job.id, 'FAILED', 'MISSING_REFERENCE');
@@ -112,8 +137,14 @@ export class NotificationProcessor {
       }
       chatId = user.privateChatId;
       userId = user.id;
+      locale = resolveLocale(user);
     } else if (job.telegram_chat_id != null) {
       chatId = Number(job.telegram_chat_id);
+      const [group] = await this.db
+        .select({ locale: groups.locale })
+        .from(groups)
+        .where(eq(groups.id, event.groupId));
+      if (isLocale(group?.locale)) locale = group.locale;
     } else {
       return this.finish(job.id, 'FAILED', 'NO_TARGET');
     }
@@ -122,6 +153,7 @@ export class NotificationProcessor {
       target: userId ? 'user' : 'group',
       now: this.now(),
       botUsername: this.options.botUsername?.() ?? '',
+      locale,
     });
     if (!view) return this.finish(job.id, 'FAILED', 'UNSUPPORTED_TYPE');
 

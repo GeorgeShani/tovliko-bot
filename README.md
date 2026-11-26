@@ -42,6 +42,11 @@ AI is optional. To enable it set `AI_ENABLED=true`, `OPENAI_API_KEY` and the thr
 estimation are configurable (see `.env.example`). Users opt in via `/privacy` and `/settings`.
 See [docs/AI-ARCHITECTURE.md](docs/AI-ARCHITECTURE.md).
 
+## Languages
+
+English and Georgian (ქართული). Users pick theirs with `/language`; a group admin sets the group's
+language with `/language` in the group.
+
 ## Production
 
 One bot container + PostgreSQL via `docker-compose.prod.yml`, encrypted backups, health
