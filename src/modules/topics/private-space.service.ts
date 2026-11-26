@@ -69,6 +69,7 @@ export class PrivateSpaceService {
         event: mine.event,
         recipientName: mine.recipientName,
         giftStatus: mine.giftStatus,
+        incomingStatus: await this.assignments.incomingGiftStatus(eventId, userId),
         showAi: this.showAi(),
         showAnonymous: mine.event.anonymousMessagingEnabled,
       });

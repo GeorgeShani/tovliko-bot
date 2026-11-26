@@ -42,4 +42,5 @@ export function isEditableStatus(status: EventStatus): boolean {
  * (DRAW_COMPLETED) is performed only by the draw service, completion and
  * archiving come with later milestones.
  */
-export type OrganizerTransitionTarget = 'REGISTRATION_OPEN' | 'REGISTRATION_CLOSED' | 'CANCELLED';
+export type OrganizerTransitionTarget =
+  'REGISTRATION_OPEN' | 'REGISTRATION_CLOSED' | 'CANCELLED' | 'COMPLETED';

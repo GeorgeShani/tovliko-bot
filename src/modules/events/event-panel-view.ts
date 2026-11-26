@@ -15,6 +15,8 @@ export const PANEL_ACTIONS = [
   'reopen',
   'cancel',
   'cancelyes',
+  'complete',
+  'completeyes',
   'edit',
   'people',
   'draw',
@@ -47,6 +49,8 @@ export const PARTICIPANT_REMOVE_PATTERN = /^pr:([0-9a-f-]{36}):rm$/;
 export interface PanelStats {
   participants: number;
   privateChatReady: number;
+  /** After the draw: how many gifts are bought / delivered / received (counts only). */
+  gifts?: { purchased: number; delivered: number; received: number };
 }
 
 const STATUS_LABEL: Record<EventStatus, string> = {
@@ -92,6 +96,13 @@ export function renderPanel(event: EventRow, stats?: PanelStats, ai?: PanelAiOpt
       ? [
           `Participants: ${stats.participants}`,
           `Private chats connected: ${stats.privateChatReady}/${stats.participants}`,
+          ...(stats.gifts
+            ? [
+                `Gifts bought: ${stats.gifts.purchased}/${stats.participants}`,
+                `Gifts delivered: ${stats.gifts.delivered}/${stats.participants}`,
+                `Gifts received: ${stats.gifts.received}/${stats.participants}`,
+              ]
+            : []),
         ]
       : []),
     `Anonymous messages: ${event.anonymousMessagingEnabled ? 'on' : 'off'}`,
@@ -143,6 +154,9 @@ export function renderPanel(event: EventRow, stats?: PanelStats, ai?: PanelAiOpt
       ]);
     }
   }
+  if (event.status === 'DRAW_COMPLETED') {
+    buttons.push([button(event, '✅ Mark event completed', 'complete')]);
+  }
   if (isEditableStatus(event.status)) {
     buttons.push([button(event, '✏️ Edit settings', 'edit')]);
     buttons.push([button(event, '❌ Cancel event', 'cancel')]);
@@ -170,6 +184,15 @@ export function renderCancelConfirm(event: EventRow): MessageView {
     text: `Cancel <b>${escapeHtml(event.name)}</b>? This can't be undone.`,
     buttons: [
       [button(event, '❌ Yes, cancel event', 'cancelyes'), button(event, 'Keep it', 'back')],
+    ],
+  };
+}
+
+export function renderCompleteConfirm(event: EventRow): MessageView {
+  return {
+    text: `Mark <b>${escapeHtml(event.name)}</b> as completed? Reminders stop and the group is told the exchange is over. (It completes by itself a week after the exchange date.)`,
+    buttons: [
+      [button(event, '✅ Yes, complete it', 'completeyes'), button(event, 'Not yet', 'back')],
     ],
   };
 }

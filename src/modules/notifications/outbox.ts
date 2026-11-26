@@ -1,9 +1,18 @@
 import type { DbExecutor } from '@/database/client.js';
-import { notificationJobs, type NotificationType } from '@/database/schema/index.js';
+import { eq } from 'drizzle-orm';
+import {
+  groups,
+  notificationJobs,
+  type EventRow,
+  type NotificationType,
+} from '@/database/schema/index.js';
 
 export interface EnqueueInput {
   eventId: string;
-  userId: string;
+  /** A user (delivered to their private chat)… */
+  userId?: string | null;
+  /** …or a group chat. Exactly one target is expected. */
+  telegramChatId?: number | null;
   type: NotificationType;
   /** Stable key: enqueueing the same logical notification twice is a no-op. */
   idempotencyKey: string;
@@ -24,7 +33,8 @@ export async function enqueueNotifications(
     .values(
       jobs.map((job) => ({
         eventId: job.eventId,
-        userId: job.userId,
+        userId: job.userId ?? null,
+        telegramChatId: job.telegramChatId ?? null,
         type: job.type,
         idempotencyKey: job.idempotencyKey,
         ...(job.scheduledAt
@@ -33,4 +43,26 @@ export async function enqueueNotifications(
       })),
     )
     .onConflictDoNothing({ target: notificationJobs.idempotencyKey });
+}
+
+/** Queue a one-off post to the event's group chat (idempotent per event and type). */
+export async function announceToGroup(
+  executor: DbExecutor,
+  event: Pick<EventRow, 'id' | 'groupId'>,
+  type: NotificationType,
+  keySuffix = '',
+): Promise<void> {
+  const [group] = await executor
+    .select({ chatId: groups.telegramChatId, active: groups.isActive })
+    .from(groups)
+    .where(eq(groups.id, event.groupId));
+  if (!group?.active) return;
+  await enqueueNotifications(executor, [
+    {
+      eventId: event.id,
+      telegramChatId: group.chatId,
+      type,
+      idempotencyKey: `group:${type}:${event.id}${keySuffix}`,
+    },
+  ]);
 }

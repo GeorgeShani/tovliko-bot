@@ -59,6 +59,12 @@ export function createBot(opts: {
     },
   });
 
+  // Liveness: remember when the last update arrived (see /healthz and /status).
+  bot.use(async (_ctx, next) => {
+    services.monitoring.markUpdate();
+    await next();
+  });
+
   bot.use(session({ initial: () => ({}), storage: createPostgresSessionStorage(db) }));
 
   // Authenticate: resolve the Telegram identity into a user row for every update.

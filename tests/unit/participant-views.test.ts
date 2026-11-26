@@ -109,7 +109,7 @@ describe('private dashboard', () => {
       giftStatus: 'NOT_PURCHASED',
     });
     expect(view.text).toContain('Recipient: &lt;b&gt;Mariam&lt;/b&gt;');
-    expect(view.text).toContain('Gift status: Not purchased');
+    expect(view.text).toContain('Your gift: Not purchased');
     expect(view.buttons.flat().map((b) => b.text)).toContain('📝 Recipient Wishlist');
   });
 });

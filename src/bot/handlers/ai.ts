@@ -8,6 +8,7 @@ import { toKeyboard } from '@/integrations/telegram/gateway.js';
 import { TelegramStreamWriter } from '@/integrations/telegram/streaming.js';
 import type { MessageView } from '@/modules/dashboards/chat-gateway.js';
 import type { Actor } from '@/modules/events/events.service.js';
+import { renderStatus } from '@/modules/monitoring/monitoring.service.js';
 import { PRIVATE_PATTERNS } from '@/modules/topics/private-views.js';
 import { AppError } from '@/shared/errors.js';
 import { escapeHtml } from '@/shared/html.js';
@@ -259,6 +260,13 @@ export function registerAiHandlers(bot: Bot<BotContext>, services: Services, log
     services.ai.setKillSwitch(arg === 'on');
     logger.warn({ killSwitch: arg === 'on' }, 'AI kill switch changed');
     await ctx.reply(arg === 'on' ? '🛑 AI is now switched OFF.' : '✅ AI is switched back ON.');
+  });
+
+  // Operators only: health, job queue and AI spend at a glance (/ai_usage is an alias).
+  priv.command(['status', 'ai_usage'], async (ctx) => {
+    const id = ctx.from?.id;
+    if (!id || !services.ai.config.adminTelegramIds.includes(id)) return;
+    await ctx.reply(renderStatus(await services.monitoring.snapshot()), { parse_mode: 'HTML' });
   });
 
   // ---- chat ---------------------------------------------------------------------------

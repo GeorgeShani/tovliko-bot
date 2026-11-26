@@ -5,6 +5,7 @@ import {
   PANEL_CALLBACK_PATTERN,
   PARTICIPANT_REMOVE_PATTERN,
   renderCancelConfirm,
+  renderCompleteConfirm,
   renderEditMenu,
   renderPanel,
   renderParticipantsMenu,
@@ -52,7 +53,12 @@ export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services
   async function panelView(eventId: string): Promise<MessageView> {
     const event = await services.events.getEvent(eventId);
     if (!event) throw new AppError('NOT_FOUND', 'Event not found.');
-    return renderPanel(event, await services.participants.stats(eventId), {
+    const stats = await services.participants.stats(eventId);
+    const gifts =
+      event.status === 'DRAW_COMPLETED'
+        ? await services.assignments.giftProgress(eventId)
+        : undefined;
+    return renderPanel(event, gifts ? { ...stats, gifts } : stats, {
       available: services.ai.isEnabled(),
       webAvailable: services.ai.webSearchAvailable,
     });
@@ -167,6 +173,7 @@ export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services
         action === 'back' ||
         action === 'edit' ||
         action === 'cancel' ||
+        action === 'complete' ||
         action === 'people' ||
         action === 'draw'
       ) {
@@ -174,6 +181,7 @@ export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services
         await ctx.answerCallbackQuery();
         if (action === 'edit') await show(renderEditMenu(event));
         else if (action === 'cancel') await show(renderCancelConfirm(event));
+        else if (action === 'complete') await show(renderCompleteConfirm(event));
         else if (action === 'draw') {
           const n = await services.participants.countActiveParticipants(event.id);
           await show(renderDrawConfirm(event, n));
@@ -214,7 +222,9 @@ export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services
             ? 'REGISTRATION_CLOSED'
             : action === 'cancelyes'
               ? 'CANCELLED'
-              : undefined;
+              : action === 'completeyes'
+                ? 'COMPLETED'
+                : undefined;
       if (!target) throw new AppError('VALIDATION', 'Unknown action.');
 
       event = await services.events.transition({

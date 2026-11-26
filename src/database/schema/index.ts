@@ -253,9 +253,10 @@ export const notificationJobs = pgTable(
     eventId: uuid('event_id')
       .notNull()
       .references(() => events.id, { onDelete: 'cascade' }),
-    userId: uuid('user_id')
-      .notNull()
-      .references(() => users.id),
+    /** Recipient user (private chat). Null for group-targeted jobs. */
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    /** Group chat to post into, for group-targeted jobs. */
+    telegramChatId: bigint('telegram_chat_id', { mode: 'number' }),
     type: notificationType('type').notNull(),
     status: notificationStatus('status').notNull().default('PENDING'),
     scheduledAt: timestamp('scheduled_at', { withTimezone: true }).notNull().defaultNow(),
@@ -267,7 +268,13 @@ export const notificationJobs = pgTable(
     lastErrorCode: text('last_error_code'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('notification_jobs_due_idx').on(t.status, t.nextAttemptAt)],
+  (t) => [
+    index('notification_jobs_due_idx').on(t.status, t.nextAttemptAt),
+    check(
+      'notification_jobs_has_target',
+      sql`${t.userId} is not null or ${t.telegramChatId} is not null`,
+    ),
+  ],
 );
 
 export const TOPIC_STATUSES = ['ACTIVE', 'UNAVAILABLE', 'DELETED'] as const;

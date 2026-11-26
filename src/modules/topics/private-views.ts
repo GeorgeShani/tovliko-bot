@@ -15,6 +15,7 @@ import { formatDate } from '@/shared/time.js';
  *   wl:<eventId>:<action>  my wishlist (view | add | rmmenu | pref | restr | int)
  *   wi:<itemId>:rm         remove one of my wishlist items
  *   dc:<eventId>:<n>       organizer confirms the draw for n participants
+ *   gs:<eventId>:<status>  gift status (giver: purchased | delivered | notpurchased; recipient: received)
  */
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 export const PRIVATE_PATTERNS = {
@@ -25,6 +26,7 @@ export const PRIVATE_PATTERNS = {
   wishlist: new RegExp(`^wl:(${UUID}):(view|add|rmmenu|pref|restr|int|ai)$`),
   removeItem: new RegExp(`^wi:(${UUID}):rm$`),
   confirmDraw: new RegExp(`^dc:(${UUID}):(\\d{1,5})$`),
+  giftStatus: new RegExp(`^gs:(${UUID}):(purchased|delivered|notpurchased|received)$`),
   giftAdvisor: new RegExp(`^ga:(${UUID}):(new|more|cheap|creative|web)$`),
   pendingAction: new RegExp(`^pa:(${UUID}):(ok|no)$`),
   aiSettings: /^ai:(yes|no|on|off)$/,
@@ -44,10 +46,12 @@ export function renderPrivateDashboard(input: {
   event: EventRow;
   recipientName?: string;
   giftStatus?: GiftStatus;
+  /** Status of the gift coming to this user (never who sends it). */
+  incomingStatus?: GiftStatus;
   showAi?: boolean;
   showAnonymous?: boolean;
 }): MessageView {
-  const { event, recipientName, giftStatus, showAi, showAnonymous } = input;
+  const { event, recipientName, giftStatus, incomingStatus, showAi, showAnonymous } = input;
   const lines = [
     '☃️ <b>Your Secret Santa Space</b>',
     '',
@@ -55,7 +59,8 @@ export function renderPrivateDashboard(input: {
     ...(recipientName !== undefined ? [`Recipient: ${escapeHtml(recipientName)}`] : []),
     `Budget: ${escapeHtml(formatBudget(event.budgetMinMinor, event.budgetMaxMinor, event.currency))}`,
     `Exchange date: ${formatDate(event.exchangeDate, event.timezone)}`,
-    ...(giftStatus ? [`Gift status: ${GIFT_STATUS_LABEL[giftStatus]}`] : []),
+    ...(giftStatus ? [`Your gift: ${GIFT_STATUS_LABEL[giftStatus]}`] : []),
+    ...(incomingStatus === 'RECEIVED' ? ['Your gift from your Santa: received ✅'] : []),
     ...(recipientName === undefined
       ? [
           '',
@@ -73,10 +78,37 @@ export function renderPrivateDashboard(input: {
     if (showAnonymous) {
       buttons.push([{ text: '💬 Anonymous messages', callbackData: `an:${event.id}:menu` }]);
     }
+    if (event.status === 'DRAW_COMPLETED') {
+      buttons.push(...giftStatusButtons(event.id, giftStatus, incomingStatus));
+    }
   }
   buttons.push([{ text: '🎁 My Wishlist', callbackData: `wl:${event.id}:view` }]);
   buttons.push([backToEvents]);
   return { text: lines.join('\n'), buttons };
+}
+
+/** Buttons to move my own gift forward (or back) and to confirm the one I received. */
+export function giftStatusButtons(
+  eventId: string,
+  giving: GiftStatus | undefined,
+  incoming: GiftStatus | undefined,
+): ButtonView[][] {
+  const gs = (status: string) => `gs:${eventId}:${status}`;
+  const rows: ButtonView[][] = [];
+  if (giving === 'NOT_PURCHASED') {
+    rows.push([{ text: '🛍️ I bought the gift', callbackData: gs('purchased') }]);
+  } else if (giving === 'PURCHASED') {
+    rows.push([
+      { text: '📦 Gift delivered', callbackData: gs('delivered') },
+      { text: '↩️ Not bought yet', callbackData: gs('notpurchased') },
+    ]);
+  } else if (giving === 'DELIVERED') {
+    rows.push([{ text: '↩️ Not delivered yet', callbackData: gs('purchased') }]);
+  }
+  if (incoming !== undefined && incoming !== 'RECEIVED') {
+    rows.push([{ text: '✅ I received my gift', callbackData: gs('received') }]);
+  }
+  return rows;
 }
 
 function wishlistBody(view: WishlistView): string[] {

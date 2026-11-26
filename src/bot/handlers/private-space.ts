@@ -1,4 +1,5 @@
 import type { Bot } from 'grammy';
+import type { GiftStatus } from '@/database/schema/index.js';
 import { toKeyboard } from '@/integrations/telegram/gateway.js';
 import type { MessageView } from '@/modules/dashboards/chat-gateway.js';
 import type { Actor } from '@/modules/events/events.service.js';
@@ -22,6 +23,19 @@ import {
 } from '@/bot/conversations/wishlist.js';
 import { guarded } from '@/bot/handlers/errors.js';
 import { WISHLIST_AI_CONVERSATION } from '@/bot/conversations/ai-wizards.js';
+
+const GIFT_STATUS_ACTIONS: Record<string, GiftStatus> = {
+  purchased: 'PURCHASED',
+  delivered: 'DELIVERED',
+  notpurchased: 'NOT_PURCHASED',
+  received: 'RECEIVED',
+};
+const GIFT_STATUS_TOAST: Record<GiftStatus, string> = {
+  NOT_PURCHASED: 'Marked as not bought yet',
+  PURCHASED: '🛍️ Marked as bought',
+  DELIVERED: '📦 Marked as delivered',
+  RECEIVED: '✅ Thanks! Your Santa will be glad.',
+};
 
 const WISHLIST_TEXT_ACTIONS: Record<string, WishlistTextField> = {
   pref: 'pref',
@@ -129,6 +143,19 @@ export function registerPrivateSpace(bot: Bot<BotContext>, services: Services, l
       const eventId = (ctx.match as unknown as string[])[1]!;
       await sendReveal(actorOf(ctx), eventId);
       await ctx.answerCallbackQuery({ text: '🤫' });
+    }),
+  );
+
+  // Gift tracking: the giver moves their own gift along; the recipient confirms receipt.
+  priv.callbackQuery(
+    PRIVATE_PATTERNS.giftStatus,
+    guarded(logger, async (ctx) => {
+      const [, eventId, action] = ctx.match as unknown as string[];
+      const actor = actorOf(ctx);
+      const status = GIFT_STATUS_ACTIONS[action!]!;
+      await services.giftStatus.set({ actor, eventId: eventId!, status });
+      await ctx.answerCallbackQuery({ text: GIFT_STATUS_TOAST[status] });
+      await editInPlace(ctx, await services.privateSpace.renderDashboard(eventId!, actor.userId));
     }),
   );
 

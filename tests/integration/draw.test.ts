@@ -230,7 +230,14 @@ describe.skipIf(!url)('secret santa draw (PostgreSQL)', () => {
     it('exposes no API that returns the full mapping', () => {
       const methods = Object.getOwnPropertyNames(AssignmentsService.prototype).sort();
       // Per-person reads plus one aggregate (counts only; see giftProgress tests).
-      expect(methods).toEqual(['constructor', 'findMyRecipient', 'getMyRecipient', 'giftProgress']);
+      // incomingGiftStatus returns a status only, never the giver.
+      expect(methods).toEqual([
+        'constructor',
+        'findMyRecipient',
+        'getMyRecipient',
+        'giftProgress',
+        'incomingGiftStatus',
+      ]);
     });
   });
 

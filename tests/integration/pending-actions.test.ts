@@ -336,15 +336,15 @@ describe.skipIf(!url)('AI pending actions (PostgreSQL)', () => {
         });
         return app.pending.confirm({ actor, id: p.id });
       };
+      // Givers cannot skip a step.
+      await expect(confirm(giver.actor, 'DELIVERED')).rejects.toMatchObject({
+        code: 'INVALID_STATE',
+      });
       await confirm(giver.actor, 'PURCHASED');
       expect((await app.assignments.getMyRecipient(event.id, giver.actor.userId)).giftStatus).toBe(
         'PURCHASED',
       );
 
-      // Confirming receipt is about the gift addressed to *you*, which nobody has bought yet.
-      await expect(confirm(giver.actor, 'RECEIVED')).rejects.toMatchObject({
-        code: 'INVALID_STATE',
-      });
       // Someone outside the event has no gift to update at all.
       const outsider = await f.newUser();
       await expect(confirm(outsider.actor, 'PURCHASED')).rejects.toMatchObject({

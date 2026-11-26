@@ -104,7 +104,7 @@ describe('views never leak or inject', () => {
     const view = renderNotification('ASSIGNMENT_AVAILABLE', event)!;
     expect(view.buttons[0]![0]!.callbackData).toBe(`rv:${EVENT_ID}`);
     expect(view.text).not.toMatch(/Mariam/);
-    expect(renderNotification('EVENT_COMPLETED', event)).toBeNull();
+    expect(renderNotification('DRAW_COMPLETED', event)).toBeNull();
   });
 
   it('the reveal card shows the wishlist preview', () => {

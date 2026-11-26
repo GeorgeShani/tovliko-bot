@@ -49,9 +49,8 @@ export class GiftStatusService {
       }
       if (row.status === input.status) return row.status;
 
-      const allowed = asRecipient
-        ? row.status === 'PURCHASED' || row.status === 'DELIVERED'
-        : GIVER_TRANSITIONS[row.status].includes(input.status);
+      // A recipient may confirm receipt even if their Santa never updated the status.
+      const allowed = asRecipient || GIVER_TRANSITIONS[row.status].includes(input.status);
       if (!allowed) {
         throw new AppError(
           'INVALID_STATE',

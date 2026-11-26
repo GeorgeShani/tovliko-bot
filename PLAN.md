@@ -3464,22 +3464,22 @@ AI assistance.
 
 ### Milestone 10 — Production Readiness
 
-- [ ] Implement persistent job scheduling.
-- [ ] Implement registration reminders.
-- [ ] Implement exchange reminders.
-- [ ] Implement notification retries.
-- [ ] Implement gift status tracking.
-- [ ] Implement graceful shutdown.
-- [ ] Implement health monitoring.
-- [ ] Implement AI usage monitoring.
-- [ ] Configure GitHub Actions.
+- [x] Implement persistent job scheduling.
+- [x] Implement registration reminders.
+- [x] Implement exchange reminders.
+- [x] Implement notification retries.
+- [x] Implement gift status tracking.
+- [x] Implement graceful shutdown.
+- [x] Implement health monitoring.
+- [x] Implement AI usage monitoring.
+- [x] Configure GitHub Actions.
 - [ ] Provision AWS EC2.
-- [ ] Configure production Docker Compose.
-- [ ] Configure database backups.
+- [x] Configure production Docker Compose.
+- [x] Configure database backups.
 - [ ] Configure AWS budget alerts.
 - [ ] Configure OpenAI spending controls.
-- [ ] Perform security review.
-- [ ] Perform backup restoration test.
+- [x] Perform security review.
+- [x] Perform backup restoration test.
 - [ ] Test with a real Telegram group.
 
 Exit criteria:

@@ -8,6 +8,7 @@ import {
   type EventRow,
 } from '@/database/schema/index.js';
 import { AppError } from '@/shared/errors.js';
+import { announceToGroup } from '@/modules/notifications/outbox.js';
 import type { ChatGateway } from '@/modules/dashboards/chat-gateway.js';
 import { eventConfigSchema, type EventConfig } from '@/modules/events/event-config.js';
 import {
@@ -177,9 +178,15 @@ export class EventsService {
 
       const [updated] = await tx
         .update(events)
-        .set({ status: input.to, version: sql`${events.version} + 1`, updatedAt: sql`now()` })
+        .set({
+          status: input.to,
+          version: sql`${events.version} + 1`,
+          updatedAt: sql`now()`,
+          ...(input.to === 'COMPLETED' ? { completedAt: sql`now()` } : {}),
+        })
         .where(eq(events.id, event.id))
         .returning();
+      if (input.to === 'COMPLETED') await announceToGroup(tx, updated!, 'EVENT_COMPLETED');
       return updated!;
     });
   }

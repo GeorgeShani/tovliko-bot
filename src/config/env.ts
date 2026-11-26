@@ -46,6 +46,14 @@ const baseSchema = z.object({
 
   NOTIFICATION_POLL_INTERVAL_MS: int(5000),
   NOTIFICATION_MAX_ATTEMPTS: int(5),
+  /** How often reminders and deadline transitions are evaluated. */
+  SCHEDULER_INTERVAL_MS: int(60_000),
+
+  /** Health/metrics HTTP server. Port 0 disables it. Keep it on loopback unless a proxy needs it. */
+  HEALTH_HOST: z.string().default('127.0.0.1'),
+  HEALTH_PORT: int(8080),
+  /** Hard limit for a graceful shutdown before the process exits anyway. */
+  SHUTDOWN_TIMEOUT_MS: int(15_000),
 
   WEBHOOK_URL: z.string().optional(),
   WEBHOOK_SECRET: z.string().optional(),

@@ -83,6 +83,20 @@ export class AssignmentsService {
     };
   }
 
+  /**
+   * Status of the gift coming TO `userId` (so they can confirm receipt). Only
+   * the status is returned, never who the giver is.
+   */
+  async incomingGiftStatus(eventId: string, userId: string): Promise<GiftStatus | undefined> {
+    const recipient = alias(participants, 'recipient');
+    const [row] = await this.db
+      .select({ status: assignments.giftStatus })
+      .from(assignments)
+      .innerJoin(recipient, eq(recipient.id, assignments.recipientId))
+      .where(and(eq(assignments.eventId, eventId), eq(recipient.userId, userId)));
+    return row?.status;
+  }
+
   /** Like findMyRecipient but throws a friendly error when there is nothing to reveal. */
   async getMyRecipient(eventId: string, userId: string): Promise<MyRecipient> {
     const [membership] = await this.db

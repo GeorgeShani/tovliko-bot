@@ -13,6 +13,8 @@ export interface ProcessorOptions {
   now?: () => Date;
   /** Pause between sends to stay under Telegram's ~30 msg/s limit. */
   sendDelayMs?: number;
+  /** Used for deep links in notifications (e.g. organizer settings). */
+  botUsername?: () => string;
 }
 
 /** Exponential backoff: 30s, 1m, 2m, ... capped at 1 hour. */
@@ -23,7 +25,8 @@ export function backoffMs(attempts: number): number {
 type ClaimedJob = {
   id: string;
   event_id: string;
-  user_id: string;
+  user_id: string | null;
+  telegram_chat_id: string | number | null;
   type: NotificationType;
   attempts: number;
 };
@@ -64,8 +67,11 @@ export class NotificationProcessor {
     }, intervalMs);
   }
 
-  stop(): void {
+  /** Stop polling and wait for the current batch (if any) to finish. */
+  async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
+    while (this.running) await new Promise((r) => setTimeout(r, 50));
   }
 
   /** Claim and deliver one batch. Returns the number of jobs handled. */
@@ -82,7 +88,7 @@ export class NotificationProcessor {
           order by next_attempt_at
           limit ${this.batchSize}
           for update skip locked)
-      returning id, event_id, user_id, type, attempts`);
+      returning id, event_id, user_id, telegram_chat_id, type, attempts`);
 
     for (const job of claimed.rows) {
       await this.deliver(job);
@@ -92,30 +98,45 @@ export class NotificationProcessor {
   }
 
   private async deliver(job: ClaimedJob): Promise<void> {
-    const [row] = await this.db
-      .select({ user: users, event: events })
-      .from(users)
-      .innerJoin(events, eq(events.id, job.event_id))
-      .where(eq(users.id, job.user_id));
-    if (!row) return this.finish(job.id, 'FAILED', 'MISSING_REFERENCE');
+    const [event] = await this.db.select().from(events).where(eq(events.id, job.event_id));
+    if (!event) return this.finish(job.id, 'FAILED', 'MISSING_REFERENCE');
 
-    const { user, event } = row;
-    if (!user.privateChatReady || user.privateChatId == null) {
-      return this.finish(job.id, 'SKIPPED', 'NO_PRIVATE_CHAT');
+    // Resolve the destination: a user's private chat, or a group chat.
+    let chatId: number;
+    let userId: string | null = null;
+    if (job.user_id) {
+      const [user] = await this.db.select().from(users).where(eq(users.id, job.user_id));
+      if (!user) return this.finish(job.id, 'FAILED', 'MISSING_REFERENCE');
+      if (!user.privateChatReady || user.privateChatId == null) {
+        return this.finish(job.id, 'SKIPPED', 'NO_PRIVATE_CHAT');
+      }
+      chatId = user.privateChatId;
+      userId = user.id;
+    } else if (job.telegram_chat_id != null) {
+      chatId = Number(job.telegram_chat_id);
+    } else {
+      return this.finish(job.id, 'FAILED', 'NO_TARGET');
     }
-    const view = renderNotification(job.type, event);
+
+    const view = renderNotification(job.type, event, {
+      target: userId ? 'user' : 'group',
+      now: this.now(),
+      botUsername: this.options.botUsername?.() ?? '',
+    });
     if (!view) return this.finish(job.id, 'FAILED', 'UNSUPPORTED_TYPE');
 
     try {
-      await this.gateway.sendMessage(user.privateChatId, view);
+      await this.gateway.sendMessage(chatId, view);
       await this.finish(job.id, 'SENT', null);
     } catch (err) {
       const kind = err instanceof GatewayError ? err.kind : 'other';
       if (kind === 'blocked') {
-        await this.db
-          .update(users)
-          .set({ privateChatReady: false, updatedAt: sql`now()` })
-          .where(eq(users.id, user.id));
+        if (userId) {
+          await this.db
+            .update(users)
+            .set({ privateChatReady: false, updatedAt: sql`now()` })
+            .where(eq(users.id, userId));
+        }
         return this.finish(job.id, 'SKIPPED', 'BLOCKED');
       }
       if (kind === 'rate_limited') {

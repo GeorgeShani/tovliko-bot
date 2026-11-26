@@ -42,6 +42,12 @@ AI is optional. To enable it set `AI_ENABLED=true`, `OPENAI_API_KEY` and the thr
 estimation are configurable (see `.env.example`). Users opt in via `/privacy` and `/settings`.
 See [docs/AI-ARCHITECTURE.md](docs/AI-ARCHITECTURE.md).
 
+## Production
+
+One bot container + PostgreSQL via `docker-compose.prod.yml`, encrypted backups, health
+endpoint, operator alerts and an AWS CloudFormation template (not deployed automatically).
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and [docs/SECURITY.md](docs/SECURITY.md).
+
 ## Docs
 
 See [docs/](docs/): architecture and database notes. Status of work is tracked in the

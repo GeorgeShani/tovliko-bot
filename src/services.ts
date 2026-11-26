@@ -24,6 +24,7 @@ import { InvitationsService } from '@/modules/invitations/invitations.service.js
 import { ParticipantsService } from '@/modules/participants/participants.service.js';
 import { GroupsService } from '@/modules/groups/groups.service.js';
 import { UsersService } from '@/modules/users/users.service.js';
+import { MonitoringService } from '@/modules/monitoring/monitoring.service.js';
 import type { Logger } from '@/shared/logger.js';
 
 /** Composition root for application services (transport-independent). */
@@ -49,6 +50,7 @@ export interface Services {
   eventSetup: EventSetupService;
   anonymous: AnonymousMessagesService;
   messagingAssistant: MessagingAssistantService;
+  monitoring: MonitoringService;
   gateway: ChatGateway;
   botUsername: () => string;
 }
@@ -144,6 +146,14 @@ export function createServices(deps: {
     ),
     anonymous,
     messagingAssistant: new MessagingAssistantService(ai, anonymous, wishlists, users),
+    monitoring: new MonitoringService({
+      db,
+      gateway,
+      logger,
+      adminTelegramIds: aiConfig.adminTelegramIds,
+      monthlyBudgetUsd: aiConfig.limits.monthlyBudgetUsd,
+      aiEnabled: () => ai.isEnabled(),
+    }),
     gateway,
     botUsername,
   };
