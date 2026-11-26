@@ -52,6 +52,10 @@ const baseSchema = z.object({
 
   ANONYMOUS_MESSAGE_RETENTION_DAYS: int(90),
   EVENT_RETENTION_DAYS: int(365),
+  ANONYMOUS_MAX_PER_HOUR: int(10),
+  ANONYMOUS_MAX_PER_DAY: int(40),
+  /** Reports (one per message per reporter) against a sender in an event before they are muted. */
+  ANONYMOUS_REPORT_MUTE_THRESHOLD: int(3),
 });
 
 /** Treat empty strings (e.g. `KEY=` in .env files) as unset. */

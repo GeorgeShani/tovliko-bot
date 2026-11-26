@@ -11,10 +11,10 @@ import { renderConsentCard, renderPendingCard } from '@/bot/handlers/ai.js';
 export const WISHLIST_AI_CONVERSATION = 'wishlistAi';
 export const EVENT_AI_CONVERSATION = 'createEventAi';
 
-type Failure = { ok: false; error: string; consent: boolean };
+export type Failure = { ok: false; error: string; consent: boolean };
 
 /** Run a service call outside the replayed body; expected failures become plain data. */
-function attempt<T extends object>(
+export function attempt<T extends object>(
   conversation: BotConversation,
   run: () => Promise<T>,
 ): Promise<({ ok: true } & T) | Failure> {
@@ -32,7 +32,7 @@ function attempt<T extends object>(
   });
 }
 
-async function replyFailure(ctx: ConvContext, f: Failure): Promise<void> {
+export async function replyFailure(ctx: ConvContext, f: Failure): Promise<void> {
   if (f.consent) {
     const card = renderConsentCard();
     await ctx.reply(card.text, { parse_mode: 'HTML', reply_markup: toKeyboard(card) });

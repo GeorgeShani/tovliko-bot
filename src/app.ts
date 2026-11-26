@@ -40,6 +40,9 @@ export async function start() {
     services.conversations
       .purgeExpired()
       .catch((err: unknown) => logger.warn({ err }, 'AI retention purge failed'));
+    services.anonymous
+      .purgeExpired()
+      .catch((err: unknown) => logger.warn({ err }, 'Anonymous message retention purge failed'));
   }, 3_600_000);
   purge.unref();
   const notifications = new NotificationProcessor(db, services.gateway, logger, {

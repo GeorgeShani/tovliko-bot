@@ -1,6 +1,5 @@
 import { conversations, createConversation } from '@grammyjs/conversations';
 import { Bot, session, type Api } from 'grammy';
-import type { Env } from '@/config/env.js';
 import type { Database } from '@/database/client.js';
 import { createTelegramGateway } from '@/integrations/telegram/gateway.js';
 import type { AiModelSet } from '@/ai/ai.service.js';
@@ -16,6 +15,11 @@ import { registerParticipation } from '@/bot/handlers/participation.js';
 import { registerPrivateHandlers } from '@/bot/handlers/private.js';
 import { registerPrivateSpace } from '@/bot/handlers/private-space.js';
 import { cancelAiRun, registerAiHandlers } from '@/bot/handlers/ai.js';
+import { registerAnonymousMessaging } from '@/bot/handlers/anonymous.js';
+import {
+  ANON_COMPOSE_CONVERSATION,
+  anonComposeWizard,
+} from '@/bot/conversations/anonymous-compose.js';
 import {
   EVENT_AI_CONVERSATION,
   WISHLIST_AI_CONVERSATION,
@@ -33,7 +37,7 @@ import { createPostgresSessionStorage, createPostgresStorage } from '@/bot/sessi
 export function createBot(opts: {
   token: string;
   db: Database;
-  env: Pick<Env, 'DEFAULT_TIMEZONE' | 'DEFAULT_CURRENCY'>;
+  env: Parameters<typeof createServices>[0]['env'];
   aiConfig: AiConfig;
   aiProvider: AiModelSet | null;
   logger: Logger;
@@ -101,12 +105,14 @@ export function createBot(opts: {
   bot.use(createConversation(wishlistTextWizard(services), WISHLIST_TEXT_CONVERSATION));
   bot.use(createConversation(wishlistAiWizard(services), WISHLIST_AI_CONVERSATION));
   bot.use(createConversation(eventAiWizard(services), EVENT_AI_CONVERSATION));
+  bot.use(createConversation(anonComposeWizard(services), ANON_COMPOSE_CONVERSATION));
 
   registerMembership(bot, services, logger);
   registerGroupHandlers(bot, services, logger);
   registerParticipation(bot, services, logger);
   registerPrivateHandlers(bot, services, logger);
   registerPrivateSpace(bot, services, logger);
+  registerAnonymousMessaging(bot, services, logger);
   registerAiHandlers(bot, services, logger); // last: its catch-all text handler must not shadow others
 
   bot.catch((err) => {
@@ -128,6 +134,7 @@ export async function registerCommands(api: Api): Promise<void> {
       { command: 'wishlist', description: 'Manage my wishlist' },
       { command: 'ask', description: 'Ask Tovliko anything' },
       { command: 'giftideas', description: 'AI gift ideas for my recipient' },
+      { command: 'anonymous', description: 'Send anonymous messages' },
       { command: 'settings', description: 'AI and other settings' },
       { command: 'privacy', description: 'AI privacy information' },
       { command: 'reset_ai', description: 'Forget our AI conversation' },

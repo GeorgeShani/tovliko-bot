@@ -70,6 +70,7 @@ export class PrivateSpaceService {
         recipientName: mine.recipientName,
         giftStatus: mine.giftStatus,
         showAi: this.showAi(),
+        showAnonymous: mine.event.anonymousMessagingEnabled,
       });
     }
     const [event] = await this.db.select().from(events).where(eq(events.id, eventId));

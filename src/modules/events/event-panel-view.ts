@@ -20,6 +20,7 @@ export const PANEL_ACTIONS = [
   'draw',
   'toggle_ai',
   'toggle_web',
+  'toggle_anon',
   'back',
   'ef_name',
   'ef_budget',
@@ -93,6 +94,7 @@ export function renderPanel(event: EventRow, stats?: PanelStats, ai?: PanelAiOpt
           `Private chats connected: ${stats.privateChatReady}/${stats.participants}`,
         ]
       : []),
+    `Anonymous messages: ${event.anonymousMessagingEnabled ? 'on' : 'off'}`,
     ...(ai?.available
       ? [
           `AI features: ${event.aiEnabled ? 'on' : 'off'}`,
@@ -115,6 +117,17 @@ export function renderPanel(event: EventRow, stats?: PanelStats, ai?: PanelAiOpt
   }
   if (event.status !== 'DRAFT' && isActiveStatus(event.status)) {
     buttons.push([button(event, '👥 Participants', 'people')]);
+  }
+  if (isActiveStatus(event.status)) {
+    buttons.push([
+      button(
+        event,
+        event.anonymousMessagingEnabled
+          ? '💬 Turn anonymous messages off'
+          : '💬 Turn anonymous messages on',
+        'toggle_anon',
+      ),
+    ]);
   }
   if (ai?.available && isActiveStatus(event.status)) {
     buttons.push([

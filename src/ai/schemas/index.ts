@@ -59,3 +59,11 @@ export const eventConfigExtractionSchema = z.object({
   ambiguities: z.array(z.string()),
 });
 export type EventConfigExtraction = z.infer<typeof eventConfigExtractionSchema>;
+
+export const messageDraftSchema = z.object({
+  message: z.string(),
+  identityRisks: z.array(z.string()),
+});
+export const questionSuggestionsSchema = z.object({ questions: z.array(z.string()) });
+export const identityHintsSchema = z.object({ identityRisks: z.array(z.string()) });
+export const translationSchema = z.object({ translation: z.string() });

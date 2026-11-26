@@ -20,6 +20,11 @@ export function renderNotification(type: NotificationType, event: EventRow): Mes
         text: `📝 Your recipient updated their wishlist for <b>${name}</b>.`,
         buttons: [[{ text: '📝 View Wishlist', callbackData: `rw:${event.id}` }]],
       };
+    case 'ANONYMOUS_REPORT':
+      return {
+        text: `🚩 A message in <b>${name}</b> was reported by a participant. The sender stays anonymous; repeated reports pause their messaging automatically.`,
+        buttons: [],
+      };
     default:
       return null; // other types arrive with later milestones
   }

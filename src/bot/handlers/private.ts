@@ -127,6 +127,9 @@ export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services
           userId: actor.userId,
         });
         await services.privateSpace.open({ eventId, userId: actor.userId });
+        await services.anonymous
+          .deliverPending(actor.userId, eventId)
+          .catch((err: unknown) => logger.warn({ err }, 'Pending anonymous delivery failed'));
         return;
       }
 
@@ -188,14 +191,16 @@ export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services
         return;
       }
 
-      if (action === 'toggle_ai' || action === 'toggle_web') {
+      if (action === 'toggle_ai' || action === 'toggle_web' || action === 'toggle_anon') {
         const updated = await services.events.setAiOptions({
           actor,
           eventId: eventId!,
           expectedVersion: version,
           ...(action === 'toggle_ai'
             ? { aiEnabled: !event.aiEnabled }
-            : { aiWebSearchEnabled: !event.aiWebSearchEnabled }),
+            : action === 'toggle_web'
+              ? { aiWebSearchEnabled: !event.aiWebSearchEnabled }
+              : { anonymousMessagingEnabled: !event.anonymousMessagingEnabled }),
         });
         await ctx.answerCallbackQuery({ text: 'Updated ✅' });
         await show(await panelView(updated.id));

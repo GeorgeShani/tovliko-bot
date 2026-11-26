@@ -51,3 +51,13 @@ PLAN.md §38 are added by the milestone that first needs them.
 - `ai_pending_actions` — AI proposals awaiting confirmation (`PENDING` → `EXECUTING` →
   `COMPLETED` / `FAILED` / `CANCELLED` / `EXPIRED`), bound to the user and optionally an event version.
 - `ai_gift_recommendations` — recommendation history per assignment, with research sources.
+
+## Milestone 9 tables
+
+- `anonymous_messages` — relayed messages per assignment. `direction`: `TO_RECIPIENT` (written by
+  the giver, who stays anonymous) or `TO_SANTA` (the recipient writing to their unknown Santa).
+  Delivery status is `PENDING` until the bot posts it into the recipient's private space. Deleted
+  after `ANONYMOUS_MESSAGE_RETENTION_DAYS`.
+- `anonymous_blocks` — the blocker refuses further messages from the other side of an assignment.
+- `anonymous_reports` — one per message per reporter; kept after the message is purged so repeated
+  reports can mute a sender (`ANONYMOUS_REPORT_MUTE_THRESHOLD`).

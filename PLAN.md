@@ -3445,17 +3445,17 @@ application permissions remain enforced.
 
 ### Milestone 9 — Anonymous Messaging
 
-- [ ] Implement anonymous message relay.
-- [ ] Implement anonymous conversation routing.
-- [ ] Implement AI message drafting.
-- [ ] Implement AI question suggestions.
-- [ ] Implement optional message translation.
-- [ ] Implement identity disclosure warnings.
-- [ ] Implement explicit send confirmation.
-- [ ] Implement rate limiting.
-- [ ] Implement reporting.
-- [ ] Implement blocking.
-- [ ] Implement retention policies.
+- [x] Implement anonymous message relay.
+- [ ] Implement anonymous conversation routing. (service tested; reply/inbox buttons not yet tried in Telegram)
+- [x] Implement AI message drafting.
+- [x] Implement AI question suggestions.
+- [x] Implement optional message translation.
+- [x] Implement identity disclosure warnings.
+- [ ] Implement explicit send confirmation. (implemented in the Telegram compose flow; not yet tried in Telegram)
+- [x] Implement rate limiting.
+- [x] Implement reporting.
+- [x] Implement blocking.
+- [x] Implement retention policies.
 
 Exit criteria:
 

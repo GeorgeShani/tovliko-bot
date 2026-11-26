@@ -227,6 +227,7 @@ export class EventsService {
     expectedVersion: number;
     aiEnabled?: boolean;
     aiWebSearchEnabled?: boolean;
+    anonymousMessagingEnabled?: boolean;
   }): Promise<EventRow> {
     return this.db.transaction(async (tx) => {
       const event = await this.lockForOrganizer(tx, input.eventId, input.actor);
@@ -240,6 +241,9 @@ export class EventsService {
           ...(input.aiEnabled !== undefined ? { aiEnabled: input.aiEnabled } : {}),
           ...(input.aiWebSearchEnabled !== undefined
             ? { aiWebSearchEnabled: input.aiWebSearchEnabled }
+            : {}),
+          ...(input.anonymousMessagingEnabled !== undefined
+            ? { anonymousMessagingEnabled: input.anonymousMessagingEnabled }
             : {}),
           version: sql`${events.version} + 1`,
           updatedAt: sql`now()`,

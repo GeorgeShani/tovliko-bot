@@ -29,5 +29,12 @@ get `prepareEventCreation`.
 ## Not available to AI
 
 Running or regenerating the draw, cancelling events, changing permissions, reading anonymous
-messages, arbitrary SQL or shell. Reminder configuration and anonymous-message drafting are not
-implemented yet.
+messages, arbitrary SQL or shell. Reminder configuration is not implemented yet.
+
+## Messaging assistant (not a tool)
+
+Anonymous-message help is a separate, button-driven service (`MessagingAssistantService`): draft a
+message from an intent, suggest questions, check a draft for identity hints, and translate on
+request. It only sees the user's own conversation (last few messages) and, when writing to their
+recipient, the recipient's interests if that person allowed AI. AI drafts are scrubbed of links and
+@handles, and nothing is sent without the user's explicit press of "Send Anonymously".

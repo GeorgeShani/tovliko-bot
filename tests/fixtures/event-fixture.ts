@@ -87,7 +87,14 @@ export function createFixture(
   const app: Services = createServices({
     db,
     gateway,
-    env: { DEFAULT_TIMEZONE: 'Asia/Tbilisi', DEFAULT_CURRENCY: 'GEL' },
+    env: {
+      DEFAULT_TIMEZONE: 'Asia/Tbilisi',
+      DEFAULT_CURRENCY: 'GEL',
+      ANONYMOUS_MAX_PER_HOUR: 10,
+      ANONYMOUS_MAX_PER_DAY: 40,
+      ANONYMOUS_REPORT_MUTE_THRESHOLD: 3,
+      ANONYMOUS_MESSAGE_RETENTION_DAYS: 90,
+    },
     aiConfig,
     aiProvider: {
       models: {

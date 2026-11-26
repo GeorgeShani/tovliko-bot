@@ -45,8 +45,9 @@ export function renderPrivateDashboard(input: {
   recipientName?: string;
   giftStatus?: GiftStatus;
   showAi?: boolean;
+  showAnonymous?: boolean;
 }): MessageView {
-  const { event, recipientName, giftStatus, showAi } = input;
+  const { event, recipientName, giftStatus, showAi, showAnonymous } = input;
   const lines = [
     '☃️ <b>Your Secret Santa Space</b>',
     '',
@@ -69,6 +70,9 @@ export function renderPrivateDashboard(input: {
     buttons.push([{ text: '🎁 Reveal My Recipient', callbackData: `rv:${event.id}` }]);
     buttons.push([{ text: '📝 Recipient Wishlist', callbackData: `rw:${event.id}` }]);
     if (showAi) buttons.push([{ text: '✨ AI Gift Advisor', callbackData: `ga:${event.id}:new` }]);
+    if (showAnonymous) {
+      buttons.push([{ text: '💬 Anonymous messages', callbackData: `an:${event.id}:menu` }]);
+    }
   }
   buttons.push([{ text: '🎁 My Wishlist', callbackData: `wl:${event.id}:view` }]);
   buttons.push([backToEvents]);
