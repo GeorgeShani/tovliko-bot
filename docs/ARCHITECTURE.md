@@ -36,7 +36,7 @@ the draw impossible is refused when it is added.
 ## Event lifecycle after the exchange
 
 Completed and cancelled events are archived after `EVENT_ARCHIVE_AFTER_DAYS` (or by hand):
-personal content (wishlists, anonymous messages, AI chats, invitations) is deleted at once; who
+personal content (wishlists, AI chats, invitations) is deleted at once; who
 took part and the pairs are kept for `EVENT_RETENTION_DAYS`, so next year's edition can avoid
 repeats, then the event is deleted. Recurring events get next year's draft
 `NEXT_EDITION_LEAD_DAYS` before the anniversary; organizers review it and open registration.

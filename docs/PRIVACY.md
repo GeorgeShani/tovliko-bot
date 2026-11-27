@@ -11,16 +11,9 @@
 - **Assignments** are stored in the database and are readable only per person through the
   application. Infrastructure administrators with database access can technically see them; this is
   not zero-knowledge secrecy.
-- **Logs** never contain tokens, API keys, assignments, anonymous message contents or AI prompts.
+- **Logs** never contain tokens, API keys, assignments, wishlist contents or AI prompts.
 
-## Anonymous messages
+## No contact between giver and recipient
 
-- Messages are recreated by the bot in the recipient's private chat: never forwarded, so no name,
-  username or Telegram id travels with them.
-- Before sending, the sender sees advisory warnings (own name, handle, e-mail, phone, links,
-  "it's me"). Warnings cannot guarantee anonymity: style and context can still give someone away.
-- Recipients can block, unblock and report. Organizers learn only that a report happened, never who
-  sent the message. Repeated reports pause a sender's messaging in that event.
-- Translation happens only when the sender or the recipient asks for it.
-- Contents are deleted after `ANONYMOUS_MESSAGE_RETENTION_DAYS` (default 90). The database still
-  links a message to its sender while it exists; infrastructure administrators could see that.
+Tovliko never connects a giver with their recipient. Each person only sees the name they drew
+and that person's wishlist; there is no chat, topic or message channel between them.

@@ -49,14 +49,11 @@ export async function start() {
     aiProvider,
     logger,
   });
-  // Retention: forget expired AI conversations and anonymous messages hourly.
+  // Retention: forget expired AI conversations hourly.
   const purge = setInterval(() => {
     services.conversations
       .purgeExpired()
       .catch((err: unknown) => logger.warn({ err }, 'AI retention purge failed'));
-    services.anonymous
-      .purgeExpired()
-      .catch((err: unknown) => logger.warn({ err }, 'Anonymous message retention purge failed'));
   }, 3_600_000);
   purge.unref();
 

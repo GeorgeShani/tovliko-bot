@@ -84,7 +84,6 @@ export const events = pgTable(
     timezone: text('timezone').notNull(),
     minParticipants: integer('min_participants').notNull().default(3),
     maxParticipants: integer('max_participants'),
-    anonymousMessagingEnabled: boolean('anonymous_messaging_enabled').notNull().default(true),
     aiEnabled: boolean('ai_enabled').notNull().default(true),
     aiWebSearchEnabled: boolean('ai_web_search_enabled').notNull().default(false),
     /** Optimistic-concurrency token; bumped on every change. */
@@ -244,10 +243,12 @@ export const NOTIFICATION_TYPES = [
   'DRAW_COMPLETED',
   'ASSIGNMENT_AVAILABLE',
   'WISHLIST_UPDATED',
+  /** Retired with anonymous messaging; kept because PostgreSQL enum values cannot be dropped. */
   'ANONYMOUS_MESSAGE_RECEIVED',
   'GIFT_EXCHANGE_APPROACHING',
   'GIFT_RECEIPT_CONFIRMATION',
   'EVENT_COMPLETED',
+  /** Retired (see above). */
   'ANONYMOUS_REPORT',
   'NEXT_EDITION_READY',
 ] as const;
@@ -357,6 +358,7 @@ export const AI_ASSISTANT_TYPES = [
   'GIFT_ADVISOR',
   'WISHLIST',
   'ORGANIZER',
+  /** Retired with anonymous messaging; old usage rows may still carry it. */
   'MESSAGING',
 ] as const;
 export type AiAssistantType = (typeof AI_ASSISTANT_TYPES)[number];
@@ -509,94 +511,6 @@ export const aiGiftRecommendations = pgTable(
 export type AiPendingActionRow = typeof aiPendingActions.$inferSelect;
 export type AiConversationRow = typeof aiConversations.$inferSelect;
 export type AiMessageRow = typeof aiMessages.$inferSelect;
-
-export const ANONYMOUS_DIRECTIONS = ['TO_RECIPIENT', 'TO_SANTA'] as const;
-export type AnonymousDirection = (typeof ANONYMOUS_DIRECTIONS)[number];
-export const anonymousDirection = pgEnum('anonymous_direction', ANONYMOUS_DIRECTIONS);
-export const anonymousDeliveryStatus = pgEnum('anonymous_delivery_status', [
-  'PENDING',
-  'DELIVERED',
-  'FAILED',
-]);
-
-/**
- * Anonymous messages between a giver and the person they give to. TO_RECIPIENT
- * is written by the giver (who stays anonymous); TO_SANTA is the recipient's
- * reply. The relay recreates messages through the bot, so no sender metadata
- * ever reaches the other side.
- */
-export const anonymousMessages = pgTable(
-  'anonymous_messages',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    assignmentId: uuid('assignment_id')
-      .notNull()
-      .references(() => assignments.id, { onDelete: 'cascade' }),
-    direction: anonymousDirection('direction').notNull(),
-    senderParticipantId: uuid('sender_participant_id')
-      .notNull()
-      .references(() => participants.id, { onDelete: 'cascade' }),
-    recipientParticipantId: uuid('recipient_participant_id')
-      .notNull()
-      .references(() => participants.id, { onDelete: 'cascade' }),
-    content: text('content').notNull(),
-    deliveryStatus: anonymousDeliveryStatus('delivery_status').notNull().default('PENDING'),
-    aiAssisted: boolean('ai_assisted').notNull().default(false),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    deliveredAt: timestamp('delivered_at', { withTimezone: true }),
-  },
-  (t) => [
-    check('anonymous_messages_length', sql`char_length(${t.content}) between 1 and 1000`),
-    check(
-      'anonymous_messages_not_self',
-      sql`${t.senderParticipantId} <> ${t.recipientParticipantId}`,
-    ),
-    index('anonymous_messages_sender_idx').on(t.senderParticipantId, t.createdAt),
-    index('anonymous_messages_assignment_idx').on(t.assignmentId, t.createdAt),
-    index('anonymous_messages_created_idx').on(t.createdAt),
-  ],
-);
-
-/** The blocker refuses all further messages from the other party of this assignment. */
-export const anonymousBlocks = pgTable(
-  'anonymous_blocks',
-  {
-    assignmentId: uuid('assignment_id')
-      .notNull()
-      .references(() => assignments.id, { onDelete: 'cascade' }),
-    blockerParticipantId: uuid('blocker_participant_id')
-      .notNull()
-      .references(() => participants.id, { onDelete: 'cascade' }),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [primaryKey({ columns: [t.assignmentId, t.blockerParticipantId] })],
-);
-
-/** Reports survive message retention: the sender is remembered only for the mute threshold. */
-export const anonymousReports = pgTable(
-  'anonymous_reports',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    messageId: uuid('message_id').references(() => anonymousMessages.id, { onDelete: 'set null' }),
-    eventId: uuid('event_id')
-      .notNull()
-      .references(() => events.id, { onDelete: 'cascade' }),
-    reporterParticipantId: uuid('reporter_participant_id')
-      .notNull()
-      .references(() => participants.id, { onDelete: 'cascade' }),
-    reportedParticipantId: uuid('reported_participant_id')
-      .notNull()
-      .references(() => participants.id, { onDelete: 'cascade' }),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    index('anonymous_reports_reported_idx').on(t.eventId, t.reportedParticipantId),
-    // One report per message per reporter. NULL message ids (after retention) are never compared.
-    unique('anonymous_reports_once').on(t.messageId, t.reporterParticipantId),
-  ],
-);
-
-export type AnonymousMessageRow = typeof anonymousMessages.$inferSelect;
 
 /**
  * Organizer-defined draw restrictions (PLAN.md §15, §38): `giver` never draws

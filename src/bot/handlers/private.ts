@@ -171,9 +171,6 @@ export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services
           userId: actor.userId,
         });
         await services.privateSpace.open({ eventId, userId: actor.userId });
-        await services.anonymous
-          .deliverPending(actor.userId, eventId)
-          .catch((err: unknown) => logger.warn({ err }, 'Pending anonymous delivery failed'));
         return;
       }
 
@@ -241,7 +238,6 @@ export function registerPrivateHandlers(bot: Bot<BotContext>, services: Services
       const OPTION_TOGGLES: Partial<Record<PanelAction, object>> = {
         toggle_ai: { aiEnabled: !event.aiEnabled },
         toggle_web: { aiWebSearchEnabled: !event.aiWebSearchEnabled },
-        toggle_anon: { anonymousMessagingEnabled: !event.anonymousMessagingEnabled },
         toggle_rec: { recurring: !event.recurring },
         toggle_prev: { excludePreviousRecipients: !event.excludePreviousRecipients },
       };

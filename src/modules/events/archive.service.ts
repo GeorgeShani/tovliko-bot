@@ -5,7 +5,6 @@ import {
   aiConversations,
   aiGiftRecommendations,
   aiPendingActions,
-  anonymousMessages,
   assignments,
   events,
   groupDashboards,
@@ -22,7 +21,7 @@ const DAY = 86_400_000;
 
 /**
  * Archiving (PLAN.md §36): a finished event becomes read-only history.
- * Personal content is deleted at once (wishlists, anonymous messages, AI
+ * Personal content is deleted at once (wishlists, AI
  * conversations and recommendations, invitations, private topic records,
  * queued notifications). Who took part and the pairings are kept for the
  * retention period only, so next year's edition can avoid repeating them;
@@ -55,9 +54,6 @@ export class ArchiveService {
       .where(eq(assignments.eventId, event.id));
 
     await tx.delete(wishlists).where(inArray(wishlists.participantId, eventParticipants));
-    await tx
-      .delete(anonymousMessages)
-      .where(inArray(anonymousMessages.assignmentId, eventAssignments));
     await tx
       .delete(aiGiftRecommendations)
       .where(inArray(aiGiftRecommendations.assignmentId, eventAssignments));

@@ -7,7 +7,6 @@ import {
   ORGANIZER_PROMPT,
   PUBLIC_GROUP_PROMPT,
   SUMMARIZER_PROMPT,
-  MESSAGING_PROMPT,
   WISHLIST_PROMPT,
 } from '@/ai/prompts/base.prompt.js';
 import type { AiAssistantType } from '@/database/schema/index.js';
@@ -19,8 +18,7 @@ export type ProfileId =
   | 'GIFT_ADVISOR'
   | 'WISHLIST'
   | 'EVENT_SETUP'
-  | 'SUMMARIZER'
-  | 'MESSAGING';
+  | 'SUMMARIZER';
 
 /**
  * A narrowly scoped assistant: its own prompt, model tier, and execution
@@ -90,14 +88,6 @@ export const PROFILES: Record<ProfileId, AiProfile> = {
     model: 'structured',
     prompt: SUMMARIZER_PROMPT,
     maxOutputTokens: 300,
-    maxSteps: 1,
-  },
-  MESSAGING: {
-    id: 'MESSAGING',
-    assistantType: 'MESSAGING',
-    model: 'structured',
-    prompt: MESSAGING_PROMPT,
-    maxOutputTokens: 400,
     maxSteps: 1,
   },
 };

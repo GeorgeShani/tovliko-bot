@@ -8,8 +8,6 @@ import { createExecutors } from '@/ai/pending-actions/executors.js';
 import { PendingActionsService } from '@/ai/pending-actions/pending-actions.service.js';
 import type { ToolDeps } from '@/ai/tools/types.js';
 import { WishlistAssistantService } from '@/ai/wishlist-assistant.service.js';
-import { MessagingAssistantService } from '@/ai/messaging-assistant.service.js';
-import { AnonymousMessagesService } from '@/modules/messaging/anonymous-messages.service.js';
 import type { Env } from '@/config/env.js';
 import type { Database } from '@/database/client.js';
 import { AssignmentsService } from '@/modules/assignments/assignments.service.js';
@@ -51,8 +49,6 @@ export interface Services {
   assistant: AssistantService;
   wishlistAssistant: WishlistAssistantService;
   eventSetup: EventSetupService;
-  anonymous: AnonymousMessagesService;
-  messagingAssistant: MessagingAssistantService;
   monitoring: MonitoringService;
   exclusions: ExclusionsService;
   archive: ArchiveService;
@@ -64,16 +60,7 @@ export interface Services {
 export function createServices(deps: {
   db: Database;
   gateway: ChatGateway;
-  env: Pick<
-    Env,
-    | 'DEFAULT_TIMEZONE'
-    | 'DEFAULT_CURRENCY'
-    | 'DEFAULT_LANGUAGE'
-    | 'ANONYMOUS_MAX_PER_HOUR'
-    | 'ANONYMOUS_MAX_PER_DAY'
-    | 'ANONYMOUS_REPORT_MUTE_THRESHOLD'
-    | 'ANONYMOUS_MESSAGE_RETENTION_DAYS'
-  >;
+  env: Pick<Env, 'DEFAULT_TIMEZONE' | 'DEFAULT_CURRENCY' | 'DEFAULT_LANGUAGE'>;
   aiConfig: AiConfig;
   aiProvider: AiModelSet | null;
   logger: Logger;
@@ -100,17 +87,6 @@ export function createServices(deps: {
     ai.isEnabled(),
   );
   const conversations = new AiConversationService(db, aiConfig);
-  const anonymous = new AnonymousMessagesService(
-    db,
-    privateSpace,
-    {
-      maxPerHour: env.ANONYMOUS_MAX_PER_HOUR,
-      maxPerDay: env.ANONYMOUS_MAX_PER_DAY,
-      muteThreshold: env.ANONYMOUS_REPORT_MUTE_THRESHOLD,
-      retentionDays: env.ANONYMOUS_MESSAGE_RETENTION_DAYS,
-    },
-    logger,
-  );
   const advisor = new GiftAdvisorService(db, ai, assignments, wishlists, users);
   const pending = new PendingActionsService(
     db,
@@ -152,8 +128,6 @@ export function createServices(deps: {
     eventSetup: new EventSetupService(ai, groups, events, pending, (chatId, telegramId) =>
       gateway.isChatAdmin(chatId, telegramId),
     ),
-    anonymous,
-    messagingAssistant: new MessagingAssistantService(ai, anonymous, wishlists, users),
     exclusions: new ExclusionsService(db),
     archive: new ArchiveService(db),
     defaultLocale: env.DEFAULT_LANGUAGE,

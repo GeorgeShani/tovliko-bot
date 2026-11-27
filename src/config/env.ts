@@ -60,17 +60,12 @@ const baseSchema = z.object({
   WEBHOOK_URL: z.string().optional(),
   WEBHOOK_SECRET: z.string().optional(),
 
-  ANONYMOUS_MESSAGE_RETENTION_DAYS: int(90),
   /** Archived events (participants and pairs only) are deleted this long after archiving. */
   EVENT_RETENTION_DAYS: int(400),
   /** Finished (completed or cancelled) events are archived this long after they ended. */
   EVENT_ARCHIVE_AFTER_DAYS: int(30),
   /** Recurring events: next year's draft appears this many days before the exchange anniversary. */
   NEXT_EDITION_LEAD_DAYS: int(60),
-  ANONYMOUS_MAX_PER_HOUR: int(10),
-  ANONYMOUS_MAX_PER_DAY: int(40),
-  /** Reports (one per message per reporter) against a sender in an event before they are muted. */
-  ANONYMOUS_REPORT_MUTE_THRESHOLD: int(3),
 });
 
 /** Treat empty strings (e.g. `KEY=` in .env files) as unset. */

@@ -101,34 +101,8 @@ const KA_EXACT: Record<string, string> = {
   'There is nothing to change.': 'შესაცვლელი არაფერია.',
   "I couldn't find anything to add. Try describing what you like.":
     'დასამატებელი ვერაფერი ვიპოვე. სცადე აღწერო, რა მოგწონს.',
-  // anonymous messages
-  'Anonymous messages are available after the draw.':
-    'ანონიმური შეტყობინებები წილისყრის შემდეგ ხელმისაწვდომია.',
-  'The organizer turned anonymous messages off for this event.':
-    'ორგანიზატორმა ამ ღონისძიებაში ანონიმური შეტყობინებები გამორთო.',
-  'They are not accepting anonymous messages right now.': 'ახლა ანონიმურ შეტყობინებებს არ იღებს.',
-  'Your anonymous messaging is paused because of reports.':
-    'საჩივრების გამო შენი ანონიმური შეტყობინებები შეჩერებულია.',
-  "You've reached today's message limit.": 'დღევანდელი შეტყობინებების ლიმიტი ამოიწურა.',
-  "You've sent a lot of messages. Please wait a bit.": 'ბევრი შეტყობინება გააგზავნე. ცოტა დაიცადე.',
-  'You have nobody to message in this event yet.': 'ამ ღონისძიებაში ჯერ არავის მისწერ.',
-  'The message is empty.': 'შეტყობინება ცარიელია.',
-  'Message not found.': 'შეტყობინება ვერ მოიძებნა.',
-  'The announcement is empty.': 'განცხადება ცარიელია.',
-  // disclosure hints (anonymous messages)
-  'It mentions your own name.': 'შენს სახელს ახსენებს.',
-  'It contains your Telegram username.': 'შენს Telegram იუზერნეიმს შეიცავს.',
-  'It contains an @username.': '@იუზერნეიმს შეიცავს.',
-  'It contains an e-mail address.': 'ელფოსტის მისამართს შეიცავს.',
-  'It contains what looks like a phone number.': 'ტელეფონის ნომრის მსგავს რამეს შეიცავს.',
-  'It contains a link.': 'ბმულს შეიცავს.',
-  'It sounds like you are revealing who you are.': 'ისე ჟღერს, თითქოს ამხელ, ვინ ხარ.',
   // AI
   'AI features are not available right now.': 'AI ფუნქციები ახლა მიუწვდომელია.',
-  "I couldn't come up with questions right now.": 'ახლა კითხვები ვერ მოვიფიქრე.',
-  "I couldn't translate that.": 'ვერ ვთარგმნე.',
-  "I couldn't write that one. Try describing it differently.":
-    'ვერ დავწერე. სცადე სხვანაირად აღწერო.',
   'That proposal was already handled.': 'ეს შეთავაზება უკვე დამუშავდა.',
   'That proposal was cancelled.': 'ეს შეთავაზება გაუქმდა.',
   'This proposal expired. Please ask me again.': 'შეთავაზებას ვადა გაუვიდა. მკითხე თავიდან.',

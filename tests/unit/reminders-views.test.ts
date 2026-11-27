@@ -17,7 +17,6 @@ const event = {
   exchangeDate: new Date('2026-12-25T19:59:00Z'),
   timezone: 'Asia/Tbilisi',
   maxParticipants: null,
-  anonymousMessagingEnabled: false,
   aiEnabled: false,
   aiWebSearchEnabled: false,
 } as unknown as EventRow;

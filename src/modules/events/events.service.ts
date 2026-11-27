@@ -239,7 +239,6 @@ export class EventsService {
     expectedVersion: number;
     aiEnabled?: boolean;
     aiWebSearchEnabled?: boolean;
-    anonymousMessagingEnabled?: boolean;
     recurring?: boolean;
     excludePreviousRecipients?: boolean;
   }): Promise<EventRow> {
@@ -251,7 +250,6 @@ export class EventsService {
         input.recurring !== undefined &&
         input.aiEnabled === undefined &&
         input.aiWebSearchEnabled === undefined &&
-        input.anonymousMessagingEnabled === undefined &&
         input.excludePreviousRecipients === undefined;
       const ended = onlyRecurring
         ? event.status === 'CANCELLED' || event.status === 'ARCHIVED'
@@ -266,9 +264,6 @@ export class EventsService {
           ...(input.aiEnabled !== undefined ? { aiEnabled: input.aiEnabled } : {}),
           ...(input.aiWebSearchEnabled !== undefined
             ? { aiWebSearchEnabled: input.aiWebSearchEnabled }
-            : {}),
-          ...(input.anonymousMessagingEnabled !== undefined
-            ? { anonymousMessagingEnabled: input.anonymousMessagingEnabled }
             : {}),
           ...(input.recurring !== undefined ? { recurring: input.recurring } : {}),
           ...(input.excludePreviousRecipients !== undefined
@@ -435,7 +430,6 @@ export class EventsService {
           timezone: prev.timezone,
           minParticipants: prev.minParticipants,
           maxParticipants: prev.maxParticipants,
-          anonymousMessagingEnabled: prev.anonymousMessagingEnabled,
           aiEnabled: prev.aiEnabled,
           aiWebSearchEnabled: prev.aiWebSearchEnabled,
           recurring: prev.recurring,

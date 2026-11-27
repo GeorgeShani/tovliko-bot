@@ -15,11 +15,6 @@ import { registerParticipation } from '@/bot/handlers/participation.js';
 import { registerPrivateHandlers } from '@/bot/handlers/private.js';
 import { registerPrivateSpace } from '@/bot/handlers/private-space.js';
 import { cancelAiRun, registerAiHandlers } from '@/bot/handlers/ai.js';
-import { registerAnonymousMessaging } from '@/bot/handlers/anonymous.js';
-import {
-  ANON_COMPOSE_CONVERSATION,
-  anonComposeWizard,
-} from '@/bot/conversations/anonymous-compose.js';
 import {
   EVENT_AI_CONVERSATION,
   WISHLIST_AI_CONVERSATION,
@@ -121,7 +116,6 @@ export function createBot(opts: {
   bot.use(createConversation(wishlistTextWizard(services), WISHLIST_TEXT_CONVERSATION));
   bot.use(createConversation(wishlistAiWizard(services), WISHLIST_AI_CONVERSATION));
   bot.use(createConversation(eventAiWizard(services), EVENT_AI_CONVERSATION));
-  bot.use(createConversation(anonComposeWizard(services), ANON_COMPOSE_CONVERSATION));
 
   registerLanguage(bot, services, logger);
   registerMembership(bot, services, logger);
@@ -129,7 +123,6 @@ export function createBot(opts: {
   registerParticipation(bot, services, logger);
   registerPrivateHandlers(bot, services, logger);
   registerPrivateSpace(bot, services, logger);
-  registerAnonymousMessaging(bot, services, logger);
   registerAiHandlers(bot, services, logger); // last: its catch-all text handler must not shadow others
 
   bot.catch((err) => {
@@ -150,7 +143,6 @@ export async function registerCommands(api: Api): Promise<void> {
     'wishlist',
     'ask',
     'giftideas',
-    'anonymous',
     'settings',
     'language',
     'privacy',

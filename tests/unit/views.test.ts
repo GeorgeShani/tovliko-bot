@@ -18,7 +18,6 @@ const event: EventRow = {
   timezone: 'Asia/Tbilisi',
   minParticipants: 3,
   maxParticipants: null,
-  anonymousMessagingEnabled: true,
   aiEnabled: true,
   aiWebSearchEnabled: false,
   version: 4,

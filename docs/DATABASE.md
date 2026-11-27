@@ -52,15 +52,13 @@ PLAN.md §38 are added by the milestone that first needs them.
   `COMPLETED` / `FAILED` / `CANCELLED` / `EXPIRED`), bound to the user and optionally an event version.
 - `ai_gift_recommendations` — recommendation history per assignment, with research sources.
 
-## Milestone 9 tables
+## Milestone 9 tables (removed)
 
-- `anonymous_messages` — relayed messages per assignment. `direction`: `TO_RECIPIENT` (written by
-  the giver, who stays anonymous) or `TO_SANTA` (the recipient writing to their unknown Santa).
-  Delivery status is `PENDING` until the bot posts it into the recipient's private space. Deleted
-  after `ANONYMOUS_MESSAGE_RETENTION_DAYS`.
-- `anonymous_blocks` — the blocker refuses further messages from the other side of an assignment.
-- `anonymous_reports` — one per message per reporter; kept after the message is purged so repeated
-  reports can mute a sender (`ANONYMOUS_REPORT_MUTE_THRESHOLD`).
+Anonymous messaging (`anonymous_messages`, `anonymous_blocks`, `anonymous_reports`,
+`events.anonymous_messaging_enabled`) was removed by product decision; migration
+`0008_remove_anonymous` drops it. The enum values `ANONYMOUS_MESSAGE_RECEIVED`, `ANONYMOUS_REPORT`
+(notification types) and `MESSAGING` (AI assistant type) remain because PostgreSQL cannot drop
+enum values; nothing uses them.
 
 ## Milestone 11
 

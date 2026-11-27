@@ -47,9 +47,6 @@ export function renderNotification(
         buttons: [[{ text: n.viewWishlist, callbackData: `rw:${event.id}` }]],
       };
 
-    case 'ANONYMOUS_REPORT':
-      return { text: n.report(name), buttons: [] };
-
     case 'REGISTRATION_CLOSING_SOON':
       return {
         text: n.closingSoon(name, date(event.registrationDeadline)),
@@ -86,6 +83,6 @@ export function renderNotification(
       return { text: n.nextEdition(name, date(event.exchangeDate)), buttons: settings };
 
     default:
-      return null; // DRAW_COMPLETED, ANONYMOUS_MESSAGE_RECEIVED: delivered by other paths
+      return null; // DRAW_COMPLETED and retired types: nothing to send
   }
 }

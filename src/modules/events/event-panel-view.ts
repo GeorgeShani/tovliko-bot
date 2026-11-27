@@ -24,7 +24,6 @@ export const PANEL_ACTIONS = [
   'draw',
   'toggle_ai',
   'toggle_web',
-  'toggle_anon',
   'toggle_rec',
   'toggle_prev',
   'back',
@@ -138,7 +137,6 @@ export function renderPanel(
     ...(beforeDraw && event.previousEventId
       ? [p.previousYear(onOff(event.excludePreviousRecipients))]
       : []),
-    p.anonymous(onOff(event.anonymousMessagingEnabled)),
     ...(ai?.available
       ? [
           p.ai(onOff(event.aiEnabled)),
@@ -165,11 +163,6 @@ export function renderPanel(
         button(event, event.excludePreviousRecipients ? p.prevOff : p.prevOn, 'toggle_prev'),
       ]);
     }
-  }
-  if (isActiveStatus(event.status)) {
-    buttons.push([
-      button(event, event.anonymousMessagingEnabled ? p.anonOff : p.anonOn, 'toggle_anon'),
-    ]);
   }
   if (ai?.available && isActiveStatus(event.status)) {
     buttons.push([button(event, event.aiEnabled ? p.aiOff : p.aiOn, 'toggle_ai')]);

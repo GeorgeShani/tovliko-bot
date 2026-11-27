@@ -34,15 +34,13 @@ Reviewed on 2026-11-26. `pnpm audit --prod`: no known vulnerabilities.
 
 - AI: per-user, per-event, web-search and monthly budget limits; kill switch;
   budget alerts at 80/100%.
-- Anonymous messages: hourly/daily limits, blocking, reporting with an automatic
-  mute threshold, retention purge.
 - Telegram rate limits are honoured with retry-after; blocked users are marked
   and skipped.
 
 ## Data protection
 
-- Retention: AI conversations and anonymous messages are purged hourly after
-  their retention periods.
+- Retention: AI conversations are purged hourly after their retention period;
+  archived events lose their personal data immediately.
 - Backups are encrypted (AES-256, PBKDF2 with 200k iterations) before they
   touch disk; S3 is private, versioned, TLS-only, SSE-encrypted; the host can
   only write.

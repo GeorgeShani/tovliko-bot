@@ -124,9 +124,6 @@ export function registerPrivateSpace(bot: Bot<BotContext>, services: Services, l
     guarded(logger, async (ctx) => {
       const eventId = (ctx.match as unknown as string[])[1]!;
       await services.privateSpace.open({ eventId, userId: actorOf(ctx).userId });
-      await services.anonymous
-        .deliverPending(actorOf(ctx).userId, eventId)
-        .catch((err: unknown) => logger.warn({ err }, 'Pending anonymous delivery failed'));
       await ctx.answerCallbackQuery({ text: t(ctx.locale).private.opened });
     }),
   );

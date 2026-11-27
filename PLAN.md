@@ -2,6 +2,12 @@
 
 > A little magic. A lot of secrets.
 
+
+> **Product decision (2026-11-27): anonymous messaging is removed.** Participants only learn
+> the name they drew and that person's wishlist; Tovliko never relays messages between a giver
+> and their recipient. Sections of this plan that describe anonymous messaging are kept for
+> history but no longer apply.
+
 ## 1. Project Overview
 
 Tovliko is an AI-powered, group-first Secret Santa Telegram bot

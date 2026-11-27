@@ -72,7 +72,7 @@ A local backup → restore → row-count comparison was performed during M10.
   `AI_MONTHLY_BUDGET_USD`, and when notifications fail permanently.
 - `/ai_kill on|off` switches AI off at runtime.
 - Logs: JSON (pino) to stdout, rotated by Docker (`10m × 5`). They never contain
-  assignments, anonymous message bodies, tokens or keys.
+  assignments, wishlist contents, tokens or keys.
 
 Also set a **monthly usage limit on the OpenAI project** in the OpenAI dashboard;
 the bot's own budget is an estimate from the price table, the provider bill is

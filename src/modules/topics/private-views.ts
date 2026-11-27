@@ -45,10 +45,9 @@ export function renderPrivateDashboard(input: {
   /** Status of the gift coming to this user (never who sends it). */
   incomingStatus?: GiftStatus;
   showAi?: boolean;
-  showAnonymous?: boolean;
   locale?: Locale;
 }): MessageView {
-  const { event, recipientName, giftStatus, incomingStatus, showAi, showAnonymous } = input;
+  const { event, recipientName, giftStatus, incomingStatus, showAi } = input;
   const locale = input.locale ?? 'en';
   const m = t(locale);
   const p = m.private;
@@ -72,7 +71,6 @@ export function renderPrivateDashboard(input: {
     buttons.push([{ text: p.reveal, callbackData: `rv:${event.id}` }]);
     buttons.push([{ text: p.recipientWishlist, callbackData: `rw:${event.id}` }]);
     if (showAi) buttons.push([{ text: p.aiAdvisor, callbackData: `ga:${event.id}:new` }]);
-    if (showAnonymous) buttons.push([{ text: p.anonymous, callbackData: `an:${event.id}:menu` }]);
     if (event.status === 'DRAW_COMPLETED') {
       buttons.push(...giftStatusButtons(event.id, giftStatus, incomingStatus, locale));
     }

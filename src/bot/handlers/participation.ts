@@ -43,9 +43,6 @@ export function registerParticipation(bot: Bot<BotContext>, services: Services, 
     if (!user.privateChatReady || user.privateChatId == null) return false;
     try {
       await services.privateSpace.open({ eventId, userId: user.id });
-      await services.anonymous
-        .deliverPending(user.id, eventId)
-        .catch((err: unknown) => logger.warn({ err }, 'Pending anonymous delivery failed'));
       return true;
     } catch (err) {
       if (err instanceof GatewayError && err.kind === 'blocked') {
