@@ -35,10 +35,12 @@ docker run --rm -e PGURL="$DATABASE_URL" "$PG_CLIENT_IMAGE" \
   | gzip -9 \
   | openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass env:BACKUP_PASSPHRASE -out "$tmp"
 
-# A valid custom-format dump is never tiny; catch a silently failed pipeline.
+# pipefail already stops on a pg_dump error. This catches a pipeline that produced no
+# dump at all: that encrypts to well under 100 bytes, while a valid dump of a database
+# with no tables yet (e.g. before the bot's first start) is about 400 bytes.
 size=$(wc -c < "$tmp" | tr -d ' ')
-if [ "$size" -lt 512 ]; then
-  echo "Backup looks empty ($size bytes); aborting" >&2
+if [ "$size" -lt 200 ]; then
+  echo "Backup produced no dump ($size bytes); aborting" >&2
   exit 1
 fi
 mv "$tmp" "$file"
