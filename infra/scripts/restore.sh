@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# Restore an encrypted backup made by backup.sh (PLAN.md §46).
+# Restore an encrypted backup made by backup.sh into an EMPTY database (PLAN.md §46).
 #
-#   BACKUP_PASSPHRASE=... infra/scripts/restore.sh <backup-file> <target-db> --yes
+#   BACKUP_PASSPHRASE=... RESTORE_DATABASE_URL=... infra/scripts/restore.sh <backup-file> --yes
 #
-# Restores into <target-db> inside the compose `postgres` service. The target
-# database is created if missing and must otherwise be empty. Restore into a
-# scratch database first, verify it, and only then switch the bot over.
+# With Neon, create a new branch (or database) to restore into, check it, and only then
+# point the bot's DATABASE_URL at it. The script refuses a target that already has tables,
+# so it can never overwrite live data.
+#
+# Environment:
+#   RESTORE_DATABASE_URL  required; the empty target database
+#   BACKUP_PASSPHRASE     required
+#   PG_CLIENT_IMAGE       postgres client image (default postgres:17-alpine)
 set -euo pipefail
 
-file="${1:?usage: restore.sh <backup-file> <target-db> --yes}"
-target="${2:?usage: restore.sh <backup-file> <target-db> --yes}"
-if [ "${3:-}" != "--yes" ]; then
-  echo "Refusing to restore without --yes (target database: $target)" >&2
+file="${1:?usage: restore.sh <backup-file> --yes}"
+if [ "${2:-}" != "--yes" ]; then
+  echo "Refusing to restore without --yes" >&2
   exit 2
 fi
-if ! [[ "$target" =~ ^[a-z_][a-z0-9_]{0,62}$ ]]; then
-  echo "Target database name must match ^[a-z_][a-z0-9_]*$" >&2
-  exit 2
-fi
+: "${RESTORE_DATABASE_URL:?RESTORE_DATABASE_URL is required (an empty target database)}"
 : "${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE is required}"
-COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
-PGUSER_="${POSTGRES_USER:-tovliko}"
+PG_CLIENT_IMAGE="${PG_CLIENT_IMAGE:-postgres:17-alpine}"
 
 if [ -f "$file.sha256" ]; then
   (cd "$(dirname "$file")" && (sha256sum -c "$(basename "$file").sha256" 2>/dev/null \
@@ -28,17 +28,18 @@ if [ -f "$file.sha256" ]; then
   echo "Checksum OK"
 fi
 
-psql_() { docker compose -f "$COMPOSE_FILE" exec -T postgres psql -U "$PGUSER_" -v ON_ERROR_STOP=1 "$@"; }
+# psql/pg_restore in a throwaway client container; the URL travels in the environment.
+pg_() { docker run --rm -i -e PGURL="$RESTORE_DATABASE_URL" "$PG_CLIENT_IMAGE" sh -c "$1"; }
 
-exists=$(psql_ -d postgres -tAc "select 1 from pg_database where datname = '$target'")
-if [ "$exists" != "1" ]; then
-  psql_ -d postgres -c "create database \"$target\""
+tables=$(pg_ 'psql "$PGURL" -tAc "select count(*) from pg_tables where schemaname = '\''public'\''"')
+if [ "$(echo "$tables" | tr -d '[:space:]')" != "0" ]; then
+  echo "The target database is not empty ($tables tables); refusing to restore into it" >&2
+  exit 3
 fi
 
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:BACKUP_PASSPHRASE -in "$file" \
   | gunzip \
-  | docker compose -f "$COMPOSE_FILE" exec -T postgres \
-      pg_restore -U "$PGUSER_" -d "$target" --no-owner --no-privileges --exit-on-error
+  | pg_ 'exec pg_restore --dbname="$PGURL" --no-owner --no-privileges --exit-on-error'
 
-echo "Restored into database '$target'. Row counts:"
-psql_ -d "$target" -c "select 'users' as t, count(*) from users union all select 'events', count(*) from events union all select 'participants', count(*) from participants union all select 'assignments', count(*) from assignments"
+echo "Restored. Row counts:"
+pg_ 'psql "$PGURL" -c "select '\''users'\'' as t, count(*) from users union all select '\''events'\'', count(*) from events union all select '\''participants'\'', count(*) from participants union all select '\''assignments'\'', count(*) from assignments"'

@@ -1,10 +1,10 @@
-# Production: one bot instance + PostgreSQL on a single host (PLAN.md §45).
+# Production: one bot container; the database is managed PostgreSQL (Neon).
 #
-#   TOVLIKO_IMAGE=ghcr.io/<owner>/tovliko:<git-sha> docker compose -f docker-compose.prod.yml up -d
+#   TOVLIKO_IMAGE=ghcr.io/<owner>/tovliko-bot:<git-sha> docker compose -f docker-compose.prod.yml up -d
 #
 # - The image is immutable and pinned by tag/digest (never `latest`).
-# - Secrets come from .env.production on the host (chmod 600), never from the image.
-# - PostgreSQL publishes no port; only the bot can reach it on the internal network.
+# - Secrets, including DATABASE_URL (Neon, direct connection, sslmode=require), come from
+#   .env.production on the host (chmod 600), never from the image or the repository.
 # - Exactly one bot replica: Telegram long polling allows a single consumer per token.
 services:
   bot:
@@ -14,12 +14,8 @@ services:
     env_file: .env.production
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgres://${POSTGRES_USER:-tovliko}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tovliko}
       HEALTH_HOST: 127.0.0.1
       HEALTH_PORT: 8080
-    depends_on:
-      postgres:
-        condition: service_healthy
     stop_grace_period: 20s
     read_only: true
     tmpfs:
@@ -34,40 +30,3 @@ services:
       options:
         max-size: 10m
         max-file: '5'
-    networks:
-      - internal
-      - egress
-
-  postgres:
-    image: postgres:17-alpine
-    container_name: tovliko-db
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-tovliko}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB:-tovliko}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    shm_size: 128m
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: '3'
-    networks:
-      - internal
-
-networks:
-  # No route out: the database can only talk to the bot.
-  internal:
-    internal: true
-  # The bot needs outbound HTTPS (Telegram, OpenAI).
-  egress: {}
-
-volumes:
-  postgres_data:

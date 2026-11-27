@@ -49,7 +49,8 @@ Reviewed on 2026-11-26. `pnpm audit --prod`: no known vulnerabilities.
 
 - Container: non-root user, read-only root filesystem, all capabilities dropped,
   `no-new-privileges`, memory limit, rotated logs.
-- PostgreSQL has no published port and sits on an internal network without egress.
+- The database is managed PostgreSQL (Neon), reached over TLS (`sslmode=require`); its
+  connection string is a secret that lives only in `.env.production` on the host.
 - Health server binds to loopback by default and serves no user data.
 - EC2: no inbound rules (SSM Session Manager only), IMDSv2 required, encrypted
   gp3 volume, automatic recovery on system check failure.

@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
-  Tovliko Secret Santa bot - single EC2 host (Docker Compose: bot + PostgreSQL),
+  Tovliko Secret Santa bot - single EC2 host (Docker Compose bot; database on Neon),
   encrypted backups to S3, SSM-only access, GitHub OIDC deploy role and a cost budget.
   NOT deployed automatically; review the parameters and cost before creating the stack.
 
@@ -162,7 +162,7 @@ Resources:
           Type=oneshot
           User=tovliko
           WorkingDirectory=/opt/tovliko
-          ExecStart=/bin/bash -c 'set -a; . ./.env.production; set +a; BACKUP_S3_URI=s3://${BackupBucket}/db infra/scripts/backup.sh'
+          ExecStart=/bin/bash -c '. infra/scripts/load-env.sh .env.production; BACKUP_S3_URI=s3://${BackupBucket}/db infra/scripts/backup.sh'
           UNIT
           cat > /etc/systemd/system/tovliko-backup.timer <<'UNIT'
           [Unit]

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Host-side rollout (run by the deploy workflow through SSM, or by hand):
 #
-#   infra/scripts/deploy.sh ghcr.io/<owner>/tovliko:<sha>
+#   infra/scripts/deploy.sh ghcr.io/<owner>/<repo>:<sha>
 #
 # 1. encrypted backup  2. pull  3. restart (migrations run at startup)
 # 4. wait for /healthz  5. roll back to the previous image on failure.
@@ -17,7 +17,7 @@ export COMPOSE_FILE=docker-compose.prod.yml
 state=.deployed-image
 previous="$(cat "$state" 2>/dev/null || true)"
 
-set -a; . ./.env.production; set +a
+. infra/scripts/load-env.sh .env.production
 
 echo "Backing up before deploy…"
 infra/scripts/backup.sh

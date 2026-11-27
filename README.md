@@ -9,7 +9,7 @@ product and architecture plan.
 
 - Node.js >= 22
 - pnpm 12 (`packageManager` is pinned in `package.json`)
-- Docker (for local PostgreSQL)
+- Docker (local PostgreSQL for development and tests)
 
 ## Getting started
 
@@ -49,7 +49,7 @@ language with `/language` in the group.
 
 ## Production
 
-One bot container + PostgreSQL via `docker-compose.prod.yml`, encrypted backups, health
+One bot container via `docker-compose.prod.yml` with managed PostgreSQL (Neon), encrypted backups, health
 endpoint, operator alerts and an AWS CloudFormation template (not deployed automatically).
 See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and [docs/SECURITY.md](docs/SECURITY.md).
 

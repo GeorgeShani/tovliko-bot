@@ -1,7 +1,8 @@
 # Deployment and operations
 
-Tovliko runs as **one bot container plus PostgreSQL** on a single host
-(PLAN.md §45). Telegram long polling allows exactly one consumer per token, so
+Tovliko runs as **one bot container** on a single host, with **managed PostgreSQL on
+Neon** (PLAN.md §45). Use Neon's **direct** connection string (host without `-pooler`,
+`?sslmode=require`); the bot keeps its own small connection pool and runs migrations at startup. Telegram long polling allows exactly one consumer per token, so
 never run two bot replicas against the same token.
 
 Nothing in this repository deploys by itself. Creating the AWS stack, pushing
@@ -12,32 +13,53 @@ images and running the deploy workflow are deliberate, manual steps.
 | File                           | Purpose                                                                                                                                 |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `Dockerfile`                   | Multi-stage, non-root, multi-arch image with a `/healthz` `HEALTHCHECK`                                                                 |
-| `docker-compose.prod.yml`      | Bot + PostgreSQL; DB on an internal network with no published port                                                                      |
-| `infra/scripts/backup.sh`      | `pg_dump` → gzip → AES-256 (openssl, PBKDF2) → optional S3                                                                              |
-| `infra/scripts/restore.sh`     | Decrypts and restores into a named database (requires `--yes`)                                                                          |
+| `docker-compose.prod.yml`      | The bot container; `DATABASE_URL` (Neon) comes from `.env.production`                                                                   |
+| `infra/scripts/backup.sh`      | `pg_dump` of `DATABASE_URL` (client container) → gzip → AES-256 → optional S3                                                           |
+| `infra/scripts/restore.sh`     | Decrypts and restores into an **empty** database (`RESTORE_DATABASE_URL`, `--yes`)                                                      |
 | `infra/scripts/deploy.sh`      | Host-side rollout: backup, pull, restart, health wait, rollback                                                                         |
 | `infra/aws/tovliko.yml`        | CloudFormation: EC2 (t4g.small, encrypted gp3, IMDSv2, SSM only), S3 backup bucket, GitHub OIDC deploy role, cost budget, auto-recovery |
 | `.github/workflows/ci.yml`     | Lint, format, typecheck, tests (with PostgreSQL), audit, build, Docker build                                                            |
 | `.github/workflows/deploy.yml` | Manual: build multi-arch image → GHCR → SSM rollout                                                                                     |
 
-## First-time setup (AWS)
+## First-time setup
 
-1. Review `infra/aws/tovliko.yml` (instance size, budget, e-mail) and its cost.
-2. Create the stack (console or `aws cloudformation deploy --capabilities CAPABILITY_IAM ...`).
-3. Connect with **Session Manager** (no SSH, no inbound ports) and as the
-   `tovliko` user in `/opt/tovliko`:
-   - clone the repository (only `docker-compose.prod.yml` and `infra/` are needed),
-   - create `.env.production` (`chmod 600`) from `.env.example` with
-     `BOT_TOKEN`, `POSTGRES_PASSWORD`, `OPENAI_API_KEY`, `ADMIN_TELEGRAM_IDS`,
-     `BACKUP_PASSPHRASE`, … Store the backup passphrase somewhere else too.
-4. In GitHub: set repository variables `AWS_REGION`, `AWS_DEPLOY_ROLE_ARN`,
-   `EC2_INSTANCE_ID` (stack outputs) and add required reviewers to the
-   `production` environment.
-5. Run the **Deploy** workflow.
+### 1. Database (Neon)
+
+Create a Neon project in the region closest to the server (e.g. `aws-eu-central-1` for Frankfurt)
+and copy the **direct** connection string. The bot creates its tables on first start.
+
+### 2. Server (EC2, Ubuntu)
+
+Either create `infra/aws/tovliko.yml` with CloudFormation (Amazon Linux 2023), or set up an Ubuntu
+instance by hand:
+
+1. IAM role `tovliko-ec2` for EC2 with `AmazonSSMManagedInstanceCore`.
+2. A security group with **no inbound rules** (Session Manager only).
+3. Launch Ubuntu Server 24.04 LTS (Arm), `t4g.micro`/`t4g.small`, no key pair, a public subnet
+   with a public IP, encrypted 20 GB gp3, the `tovliko-ec2` instance profile, IMDSv2 only.
+4. Connect with **Session Manager**, install Docker Engine with the compose plugin, `git` and
+   `openssl`, and create a `tovliko` user in the `docker` group owning `/opt/tovliko`.
+5. As `tovliko`: clone the repository into `/opt/tovliko` with a read-only deploy key, and
+   `docker login ghcr.io` with a classic token that has only `read:packages`.
+6. Create `/opt/tovliko/.env.production` (`chmod 600`): `NODE_ENV=production`, the **production**
+   `BOT_TOKEN`, the Neon `DATABASE_URL`, AI settings, `ADMIN_TELEGRAM_IDS`, `BACKUP_PASSPHRASE`.
+   Store the backup passphrase somewhere else too.
+
+### 3. GitHub → AWS
+
+1. IAM → Identity providers → OpenID Connect: `https://token.actions.githubusercontent.com`,
+   audience `sts.amazonaws.com`.
+2. Role `tovliko-github-deploy` (web identity) whose trust policy requires
+   `token.actions.githubusercontent.com:sub` = `repo:<owner>/<repo>:environment:production`, with
+   `ssm:SendCommand` on the instance and the `AWS-RunShellScript` document, and
+   `ssm:GetCommandInvocation` / `ssm:ListCommandInvocations`.
+3. Repository variables: `AWS_REGION`, `AWS_DEPLOY_ROLE_ARN`, `EC2_INSTANCE_ID`
+   (`gh variable set <NAME> --body <value>`). The `production` environment must exist.
+4. Run the **Deploy** workflow.
 
 ## Deploying
 
-The Deploy workflow builds `ghcr.io/<owner>/tovliko:<git-sha>` and runs
+The Deploy workflow builds `ghcr.io/<owner>/<repo>:<git-sha>` and runs
 `infra/scripts/deploy.sh <image>` on the host via SSM:
 
 1. encrypted backup,
@@ -51,16 +73,22 @@ still run against the migrated schema.
 
 ## Backups
 
-- Nightly at ~03:30 UTC via the `tovliko-backup.timer` systemd unit.
-- The host role can only **put** objects; it cannot read or delete backups.
-- S3 lifecycle expires backups after 35 days; local copies after 14.
-- Test a restore regularly, into a scratch database:
+- Neon keeps point-in-time history of the database; `backup.sh` adds an independent, encrypted
+  copy that you control. It dumps `DATABASE_URL` with a throwaway `postgres:17-alpine` client
+  container (the URL is passed via the environment, never on a command line).
+- Every deploy takes a backup first. For nightly backups, schedule `backup.sh` (the CloudFormation
+  template installs a `tovliko-backup.timer` systemd unit; on a hand-made server add a cron job or
+  timer that sources `.env.production`).
+- With S3: the host role should only be allowed to **put** objects; expire old backups with a
+  lifecycle rule. Local copies are deleted after `BACKUP_RETENTION_DAYS` (14).
+- Test a restore regularly into an **empty** database, e.g. a new Neon branch or database. The
+  script refuses a target that already has tables:
 
 ```bash
-BACKUP_PASSPHRASE=... infra/scripts/restore.sh backups/tovliko-<stamp>.dump.gz.enc tovliko_restore_check --yes
+RESTORE_DATABASE_URL=... BACKUP_PASSPHRASE=... infra/scripts/restore.sh backups/tovliko-<stamp>.dump.gz.enc --yes
 ```
 
-A local backup → restore → row-count comparison was performed during M10.
+A backup → restore → row-count comparison via database URLs was performed on 2026-11-27.
 
 ## Monitoring
 

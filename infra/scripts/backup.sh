@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
-# Encrypted PostgreSQL backup (PLAN.md §46).
+# Encrypted PostgreSQL backup (PLAN.md §46), for a database reached by URL (Neon).
 #
-#   BACKUP_PASSPHRASE=... infra/scripts/backup.sh
+#   DATABASE_URL=... BACKUP_PASSPHRASE=... infra/scripts/backup.sh
 #
 # Environment:
-#   BACKUP_PASSPHRASE      required; AES-256 passphrase (keep it outside the server too!)
-#   COMPOSE_FILE           compose file with the `postgres` service (default docker-compose.prod.yml)
-#   POSTGRES_USER/DB       default tovliko/tovliko
+#   DATABASE_URL           required; the database to dump (Neon: the direct, non-pooler URL)
+#   BACKUP_PASSPHRASE      required; AES-256 passphrase (keep a copy outside the server too!)
+#   PG_CLIENT_IMAGE        postgres client image, same or newer major than the server
+#                          (default postgres:17-alpine)
 #   BACKUP_DIR             local directory (default ./backups)
 #   BACKUP_RETENTION_DAYS  local files older than this are deleted (default 14)
 #   BACKUP_S3_URI          optional, e.g. s3://my-bucket/tovliko — uploaded with the AWS CLI
 #
+# Neon also keeps point-in-time history; these dumps are an independent copy you control.
 # The dump never touches disk unencrypted: pg_dump | gzip | openssl > file.
 set -euo pipefail
 
+: "${DATABASE_URL:?DATABASE_URL is required}"
 : "${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE is required}"
-COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
-PGUSER_="${POSTGRES_USER:-tovliko}"
-PGDB_="${POSTGRES_DB:-tovliko}"
+PG_CLIENT_IMAGE="${PG_CLIENT_IMAGE:-postgres:17-alpine}"
 BACKUP_DIR="${BACKUP_DIR:-./backups}"
 RETENTION="${BACKUP_RETENTION_DAYS:-14}"
 
@@ -28,8 +29,9 @@ file="$BACKUP_DIR/tovliko-$stamp.dump.gz.enc"
 tmp="$file.partial"
 trap 'rm -f "$tmp"' EXIT
 
-docker compose -f "$COMPOSE_FILE" exec -T postgres \
-  pg_dump -U "$PGUSER_" -d "$PGDB_" --format=custom --no-owner --no-privileges \
+# The URL goes in through the environment, never on a command line (`ps` would show it).
+docker run --rm -e PGURL="$DATABASE_URL" "$PG_CLIENT_IMAGE" \
+  sh -c 'exec pg_dump "$PGURL" --format=custom --no-owner --no-privileges' \
   | gzip -9 \
   | openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass env:BACKUP_PASSPHRASE -out "$tmp"
 
