@@ -50,9 +50,13 @@ instance by hand:
 1. IAM → Identity providers → OpenID Connect: `https://token.actions.githubusercontent.com`,
    audience `sts.amazonaws.com`.
 2. Role `tovliko-github-deploy` (web identity) whose trust policy requires
-   `token.actions.githubusercontent.com:sub` = `repo:<owner>/<repo>:environment:production`, with
-   `ssm:SendCommand` on the instance and the `AWS-RunShellScript` document, and
-   `ssm:GetCommandInvocation` / `ssm:ListCommandInvocations`.
+   `token.actions.githubusercontent.com:sub` = the repository's subject plus
+   `:environment:production`, with `ssm:SendCommand` on the instance and the
+   `AWS-RunShellScript` document, and `ssm:GetCommandInvocation` / `ssm:ListCommandInvocations`.
+   Newer repositories use GitHub's **immutable** subject, which includes numeric ids
+   (`repo:<owner>@<owner-id>/<repo>@<repo-id>`); check yours with
+   `gh api repos/<owner>/<repo>/actions/oidc/customization/sub` (`sub_claim_prefix`). This
+   repository's is `repo:GeorgeShani@121453590/tovliko-bot@1474183493`.
 3. Repository variables: `AWS_REGION`, `AWS_DEPLOY_ROLE_ARN`, `EC2_INSTANCE_ID`
    (`gh variable set <NAME> --body <value>`). The `production` environment must exist.
 4. Run the **Deploy** workflow.
@@ -74,7 +78,7 @@ still run against the migrated schema.
 ## Backups
 
 - Neon keeps point-in-time history of the database; `backup.sh` adds an independent, encrypted
-  copy that you control. It dumps `DATABASE_URL` with a throwaway `postgres:17-alpine` client
+  copy that you control. It dumps `DATABASE_URL` with a throwaway `postgres:18-alpine` client
   container (the URL is passed via the environment, never on a command line).
 - Every deploy takes a backup first. For nightly backups, schedule `backup.sh` (the CloudFormation
   template installs a `tovliko-backup.timer` systemd unit; on a hand-made server add a cron job or

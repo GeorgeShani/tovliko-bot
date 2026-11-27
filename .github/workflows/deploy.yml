@@ -68,6 +68,17 @@ jobs:
             --query 'Command.CommandId' --output text)
           aws ssm wait command-executed --command-id "$cmd_id" --instance-id "$INSTANCE" || true
           status=$(aws ssm get-command-invocation --command-id "$cmd_id" --instance-id "$INSTANCE" --query Status --output text)
+          echo "::group::Server output"
           aws ssm get-command-invocation --command-id "$cmd_id" --instance-id "$INSTANCE" \
             --query StandardOutputContent --output text
+          echo "::endgroup::"
+          # Errors go to stderr; without this a failed deploy shows no reason.
+          errors=$(aws ssm get-command-invocation --command-id "$cmd_id" --instance-id "$INSTANCE" \
+            --query StandardErrorContent --output text)
+          if [ -n "$errors" ] && [ "$errors" != "None" ]; then
+            echo "::group::Server errors"
+            echo "$errors"
+            echo "::endgroup::"
+          fi
+          echo "Deploy status: $status"
           test "$status" = "Success"

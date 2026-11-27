@@ -10,7 +10,7 @@
 # Environment:
 #   RESTORE_DATABASE_URL  required; the empty target database
 #   BACKUP_PASSPHRASE     required
-#   PG_CLIENT_IMAGE       postgres client image (default postgres:17-alpine)
+#   PG_CLIENT_IMAGE       postgres client image (default postgres:18-alpine)
 set -euo pipefail
 
 file="${1:?usage: restore.sh <backup-file> --yes}"
@@ -20,7 +20,7 @@ if [ "${2:-}" != "--yes" ]; then
 fi
 : "${RESTORE_DATABASE_URL:?RESTORE_DATABASE_URL is required (an empty target database)}"
 : "${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE is required}"
-PG_CLIENT_IMAGE="${PG_CLIENT_IMAGE:-postgres:17-alpine}"
+PG_CLIENT_IMAGE="${PG_CLIENT_IMAGE:-postgres:18-alpine}"
 
 if [ -f "$file.sha256" ]; then
   (cd "$(dirname "$file")" && (sha256sum -c "$(basename "$file").sha256" 2>/dev/null \

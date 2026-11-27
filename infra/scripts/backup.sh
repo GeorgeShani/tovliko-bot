@@ -7,7 +7,7 @@
 #   DATABASE_URL           required; the database to dump (Neon: the direct, non-pooler URL)
 #   BACKUP_PASSPHRASE      required; AES-256 passphrase (keep a copy outside the server too!)
 #   PG_CLIENT_IMAGE        postgres client image, same or newer major than the server
-#                          (default postgres:17-alpine)
+#                          (default postgres:18-alpine; a newer pg_dump also reads older servers)
 #   BACKUP_DIR             local directory (default ./backups)
 #   BACKUP_RETENTION_DAYS  local files older than this are deleted (default 14)
 #   BACKUP_S3_URI          optional, e.g. s3://my-bucket/tovliko — uploaded with the AWS CLI
@@ -18,7 +18,7 @@ set -euo pipefail
 
 : "${DATABASE_URL:?DATABASE_URL is required}"
 : "${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE is required}"
-PG_CLIENT_IMAGE="${PG_CLIENT_IMAGE:-postgres:17-alpine}"
+PG_CLIENT_IMAGE="${PG_CLIENT_IMAGE:-postgres:18-alpine}"
 BACKUP_DIR="${BACKUP_DIR:-./backups}"
 RETENTION="${BACKUP_RETENTION_DAYS:-14}"
 
